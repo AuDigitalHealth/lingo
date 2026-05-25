@@ -1,0 +1,159 @@
+name: Epic sync
+
+# Keeps `EPIC: <area>` labels and sub-issue/parent links in sync.
+#
+# Policy (per PO decision 2026-05-22):
+#  - Adding an `EPIC: X` label links the issue as a sub-issue of the open
+#    Epic-typed issue carrying that same label. Last write wins: if the
+#    issue is already in another Epic, it is moved (unlinked from old,
+#    old EPIC label removed, linked to new).
+#  - Removing an `EPIC: X` label unlinks the issue from that Epic.
+#  - Adding/removing a sub-issue relationship mirrors the label state on
+#    the child (copy parent's `EPIC: *` label, or remove it).
+#  - The Epic itself never becomes its own sub-issue.
+
+on:
+  issues:
+    types: [labeled, unlabeled]
+  sub_issues:
+    types: [parent_issue_added, parent_issue_removed]
+
+permissions:
+  issues: write
+  contents: read
+
+jobs:
+  # Direction A: label change -> parent change
+  label-to-parent:
+    if: github.event_name == 'issues' && startsWith(github.event.label.name, 'EPIC: ')
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync parent from label
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          OWNER: ${{ github.repository_owner }}
+          ISSUE_NUMBER: ${{ github.event.issue.number }}
+          ISSUE_NODE_ID: ${{ github.event.issue.node_id }}
+          LABEL_NAME: ${{ github.event.label.name }}
+          ACTION: ${{ github.event.action }}
+        run: |
+          set -euo pipefail
+          REPO_NAME="${REPO#*/}"
+
+          # Skip if the issue is itself an Epic - never self-parent.
+          ISSUE_TYPE=$(gh api graphql \
+            -f query='query($owner:String!,$name:String!,$num:Int!){repository(owner:$owner,name:$name){issue(number:$num){issueType{name}}}}' \
+            -f owner="$OWNER" -f name="$REPO_NAME" -F num="$ISSUE_NUMBER" \
+            --jq '.data.repository.issue.issueType.name // ""')
+          if [ "$ISSUE_TYPE" = "Epic" ]; then
+            echo "Issue #$ISSUE_NUMBER is itself an Epic; skipping."
+            exit 0
+          fi
+
+          # Locate the open Epic that carries this label.
+          EPIC_NUM=$(gh issue list -R "$REPO" --state open --label "$LABEL_NAME" \
+            --search "type:Epic" --limit 5 --json number --jq '.[0].number // empty')
+          if [ -z "$EPIC_NUM" ]; then
+            echo "No open Epic carries label '$LABEL_NAME'; skipping."
+            exit 0
+          fi
+          EPIC_NODE=$(gh issue view "$EPIC_NUM" -R "$REPO" --json id --jq .id)
+          echo "Label '$LABEL_NAME' maps to Epic #$EPIC_NUM."
+
+          # Read current parent (if any) for this issue.
+          CURRENT_PARENT_NUM=$(gh api graphql \
+            -f query='query($id:ID!){node(id:$id){...on Issue{parent{number}}}}' \
+            -f id="$ISSUE_NODE_ID" \
+            --jq '.data.node.parent.number // empty')
+
+          if [ "$ACTION" = "labeled" ]; then
+            if [ "$CURRENT_PARENT_NUM" = "$EPIC_NUM" ]; then
+              echo "Already a sub-issue of #$EPIC_NUM; no change."
+              exit 0
+            fi
+
+            # If the issue currently sits under a different Epic, move it.
+            if [ -n "$CURRENT_PARENT_NUM" ]; then
+              CURRENT_PARENT_NODE=$(gh issue view "$CURRENT_PARENT_NUM" -R "$REPO" --json id --jq .id)
+              OLD_EPIC_LABEL=$(gh issue view "$CURRENT_PARENT_NUM" -R "$REPO" --json labels \
+                --jq '[.labels[].name | select(startswith("EPIC: "))][0] // empty')
+              echo "Moving from Epic #$CURRENT_PARENT_NUM (label: '$OLD_EPIC_LABEL') to #$EPIC_NUM."
+
+              gh api graphql \
+                -f query='mutation($parent:ID!,$sub:ID!){removeSubIssue(input:{issueId:$parent,subIssueId:$sub}){issue{id}}}' \
+                -f parent="$CURRENT_PARENT_NODE" -f sub="$ISSUE_NODE_ID" > /dev/null
+
+              if [ -n "$OLD_EPIC_LABEL" ] && [ "$OLD_EPIC_LABEL" != "$LABEL_NAME" ]; then
+                gh issue edit "$ISSUE_NUMBER" -R "$REPO" --remove-label "$OLD_EPIC_LABEL" > /dev/null || true
+              fi
+            fi
+
+            gh api graphql \
+              -f query='mutation($parent:ID!,$sub:ID!){addSubIssue(input:{issueId:$parent,subIssueId:$sub}){subIssue{id}}}' \
+              -f parent="$EPIC_NODE" -f sub="$ISSUE_NODE_ID" > /dev/null
+            echo "Linked #$ISSUE_NUMBER as sub-issue of #$EPIC_NUM."
+
+          elif [ "$ACTION" = "unlabeled" ]; then
+            if [ "$CURRENT_PARENT_NUM" = "$EPIC_NUM" ]; then
+              gh api graphql \
+                -f query='mutation($parent:ID!,$sub:ID!){removeSubIssue(input:{issueId:$parent,subIssueId:$sub}){issue{id}}}' \
+                -f parent="$EPIC_NODE" -f sub="$ISSUE_NODE_ID" > /dev/null
+              echo "Unlinked #$ISSUE_NUMBER from Epic #$EPIC_NUM."
+            else
+              echo "Issue is not currently a sub-issue of #$EPIC_NUM; nothing to unlink."
+            fi
+          fi
+
+  # Direction B: parent change -> label change
+  parent-to-label:
+    if: github.event_name == 'sub_issues'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Sync label from parent
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          REPO: ${{ github.repository }}
+          ACTION: ${{ github.event.action }}
+          # When parent is added/removed, the *sub* issue is github.event.sub_issue
+          # and the parent is github.event.parent_issue. Names vary by event.
+          SUB_NUMBER: ${{ github.event.sub_issue.number || github.event.issue.number }}
+          PARENT_NUMBER: ${{ github.event.parent_issue.number }}
+        run: |
+          set -euo pipefail
+
+          if [ -z "${SUB_NUMBER:-}" ]; then
+            echo "Could not determine sub-issue number from payload; skipping."
+            exit 0
+          fi
+
+          if [ "$ACTION" = "parent_issue_added" ]; then
+            if [ -z "${PARENT_NUMBER:-}" ]; then
+              echo "Parent number missing from payload; skipping."
+              exit 0
+            fi
+            # Copy each `EPIC: *` label from parent onto the sub-issue.
+            PARENT_EPIC_LABEL=$(gh issue view "$PARENT_NUMBER" -R "$REPO" --json labels \
+              --jq '[.labels[].name | select(startswith("EPIC: "))][0] // empty')
+            if [ -z "$PARENT_EPIC_LABEL" ]; then
+              echo "Parent #$PARENT_NUMBER has no EPIC: label; skipping."
+              exit 0
+            fi
+            # Remove any other EPIC: labels first, then apply the parent's.
+            for existing in $(gh issue view "$SUB_NUMBER" -R "$REPO" --json labels \
+              --jq '.labels[].name | select(startswith("EPIC: "))'); do
+              if [ "$existing" != "$PARENT_EPIC_LABEL" ]; then
+                gh issue edit "$SUB_NUMBER" -R "$REPO" --remove-label "$existing" > /dev/null || true
+              fi
+            done
+            gh issue edit "$SUB_NUMBER" -R "$REPO" --add-label "$PARENT_EPIC_LABEL" > /dev/null
+            echo "Applied '$PARENT_EPIC_LABEL' to #$SUB_NUMBER from parent #$PARENT_NUMBER."
+
+          elif [ "$ACTION" = "parent_issue_removed" ]; then
+            # Remove any EPIC: label from the sub-issue (symmetry).
+            for existing in $(gh issue view "$SUB_NUMBER" -R "$REPO" --json labels \
+              --jq '.labels[].name | select(startswith("EPIC: "))'); do
+              gh issue edit "$SUB_NUMBER" -R "$REPO" --remove-label "$existing" > /dev/null || true
+              echo "Removed '$existing' from #$SUB_NUMBER (parent unlinked)."
+            done
+          fi
