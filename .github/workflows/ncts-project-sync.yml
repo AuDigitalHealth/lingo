@@ -1,0 +1,24 @@
+# Copy to .github/workflows/ncts-project-sync.yml in each repo listed in config.toml
+# (not needed in ncts-tooling itself). Tells ncts-tooling's Project sync workflow that
+# an issue changed, so the NCTS Tooling board picks it up straight away.
+name: NCTS project sync
+
+on:
+  issues:
+    types: [opened, edited, closed, reopened, labeled, unlabeled, assigned, unassigned, transferred]
+
+permissions: {}
+
+jobs:
+  notify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: Notify ncts-tooling
+        env:
+          GH_TOKEN: ${{ secrets.NCTS_PROJECT_SYNC_TOKEN }}
+          NODE_ID: ${{ github.event.issue.node_id }}
+        run: >
+          gh api repos/aehrc/ncts-tooling/dispatches
+          -f event_type=issue-changed
+          -f "client_payload[node_id]=$NODE_ID"
