@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
 ## [Unreleased]
+- Skip composite unit check for unit without conceptId
 - Added the `NCTS project sync` workflow, which tells aehrc/ncts-tooling when an issue here changes so the NCTS Tooling board (aehrc project #46) picks it up straight away. CI only; the application is unchanged.
 
 

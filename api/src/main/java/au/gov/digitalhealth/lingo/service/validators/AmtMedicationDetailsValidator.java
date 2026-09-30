@@ -453,6 +453,7 @@ public class AmtMedicationDetailsValidator extends DetailsValidator
       boolean hasTotalQuantity = ingredient.getTotalQuantity() != null;
       boolean hasConcentrationStrength = ingredient.getConcentrationStrength() != null;
       if (hasTotalQuantity
+          && isIdentified(ingredient.getTotalQuantity().getUnit())
           && snowstormClient.isCompositeUnit(branch, ingredient.getTotalQuantity().getUnit())) {
         result.addProblem(
             "Total quantity unit must not be composite. Ingredient was "
@@ -462,6 +463,7 @@ public class AmtMedicationDetailsValidator extends DetailsValidator
       }
 
       if (hasConcentrationStrength
+          && isIdentified(ingredient.getConcentrationStrength().getUnit())
           && !snowstormClient.isCompositeUnit(
               branch, ingredient.getConcentrationStrength().getUnit())) {
         result.addProblem(
@@ -531,7 +533,9 @@ public class AmtMedicationDetailsValidator extends DetailsValidator
       }
 
       // if pack size and concentration strength are populated
-      if (hasProductQuantityWithUnit && hasConcentrationStrength) {
+      if (hasProductQuantityWithUnit
+          && hasConcentrationStrength
+          && isIdentified(ingredient.getConcentrationStrength().getUnit())) {
         // validate that the units line up
         Pair<SnowstormConceptMini, SnowstormConceptMini> numeratorAndDenominator =
             snowstormClient.getNumeratorAndDenominatorUnit(
@@ -598,6 +602,10 @@ public class AmtMedicationDetailsValidator extends DetailsValidator
         }
       }
     }
+  }
+
+  private static boolean isIdentified(SnowstormConceptMini unit) {
+    return unit != null && unit.getConceptId() != null && !unit.getConceptId().isEmpty();
   }
 
   private boolean isStrengthDenominatorMatchesQuantityUnit(
