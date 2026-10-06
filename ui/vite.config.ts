@@ -34,10 +34,17 @@ export default ({ mode }) => {
     test: {
       environment: 'jsdom',
       setupFiles: ['./tests/setup.ts'],
-      reporters: 'junit',
-      outputFile: 'reports/junit.xml',
-      // testMatch: ['./tests/**/*.test.tsx'],
+      // 'default' so a local run shows results; 'junit' is what CI publishes.
+      reporters: ['default', 'junit'],
+      outputFile: { junit: 'reports/junit.xml' },
       globals: true,
+      coverage: {
+        provider: 'v8',
+        reporter: ['text-summary', 'lcov', 'cobertura'],
+        reportsDirectory: 'coverage',
+        include: ['src/**/*.{ts,tsx}'],
+        exclude: ['src/**/*.test.{ts,tsx}', 'src/**/__fixtures__/**'],
+      },
     },
     build: {
       outDir: '../api/src/main/resources/static',

@@ -14,6 +14,7 @@ export function useCanEditTicket(ticket: Ticket | undefined) {
       );
     } else {
       setCanEdit(true);
+      setLockDescription(undefined);
     }
   }, [ticket]);
 

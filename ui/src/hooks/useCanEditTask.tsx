@@ -17,8 +17,6 @@ export default function useCanEditTask() {
   return { canEdit, lockDescription };
 }
 function useIsTaskLocked(task: Task | null | undefined, login: string | null) {
-  const [isLocked, setLocked] = useState(false);
-  const [lockDescription, setLockDescription] = useState('');
   const shouldCall = () => {
     const call =
       task !== undefined &&
@@ -32,7 +30,7 @@ function useIsTaskLocked(task: Task | null | undefined, login: string | null) {
     return call;
   };
 
-  const { isLoading, data } = useQuery({
+  const { data } = useQuery({
     queryKey: [`fetch-branch-${task ? task.branchPath : undefined}`],
     queryFn: () => {
       if (task && task.branchPath) {
@@ -45,36 +43,28 @@ function useIsTaskLocked(task: Task | null | undefined, login: string | null) {
     enabled: shouldCall(),
   });
 
-  useEffect(() => {
-    if (task && !isLocked) {
-      if (
-        task.latestClassificationJson &&
-        task.latestClassificationJson.status &&
-        task.latestClassificationJson?.status === ClassificationStatus.Running
-      ) {
-        setLocked(true);
-        setLockDescription('Classification is running');
-      } else if (task.status === TaskStatus.Promoted) {
-        setLocked(true);
-        setLockDescription(
-          'Task has been promoted. No further changes allowed.',
-        );
-      } else if (login !== null && task?.assignee.username != login) {
-        setLocked(true);
-        setLockDescription('Must be Task owner');
-      } else if (login !== null) {
-        setLocked(false);
-        setLockDescription('');
-      }
-    }
-  }, [task, isLocked, login]);
+  // Worked out from the current task, login and branch on every render rather than set by effects:
+  // the effects only ever moved towards locked (one was guarded by !isLocked, the other only set
+  // true), so a task locked while its classification ran stayed locked after it finished.
+  const lockDescription = describeLock(task, login, data?.locked === true);
+  return { isLocked: lockDescription !== '', lockDescription };
+}
 
-  useEffect(() => {
-    if (data && data.locked) {
-      setLocked(true);
-      setLockDescription('Branch is locked');
-    }
-  }, [data, isLoading]);
-
-  return { isLocked: isLocked, lockDescription };
+function describeLock(
+  task: Task | null | undefined,
+  login: string | null,
+  branchLocked: boolean,
+): string {
+  if (!task) return '';
+  if (task.latestClassificationJson?.status === ClassificationStatus.Running) {
+    return 'Classification is running';
+  }
+  if (task.status === TaskStatus.Promoted) {
+    return 'Task has been promoted. No further changes allowed.';
+  }
+  if (login !== null && task.assignee?.username != login) {
+    return 'Must be Task owner';
+  }
+  if (branchLocked) return 'Branch is locked';
+  return '';
 }

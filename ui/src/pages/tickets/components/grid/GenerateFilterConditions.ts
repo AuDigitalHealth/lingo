@@ -83,7 +83,10 @@ export const generateFilterConditions = (
       case 'priorityBucket.name':
         generatePriority(baseFilter, condition, priorityBuckets);
         break;
+      // A specific task is saved as taskAssociation.taskId; "no task" (Unassigned) as
+      // taskAssociation. Both are restored the same way, by task key.
       case 'taskAssociation':
+      case 'taskAssociation.taskId':
         generateTask(baseFilter, condition, tasks);
         break;
       case 'created':
@@ -427,8 +430,11 @@ export const generateOrderConditions = (
 ): LazyTicketTableStateOrderConditions => {
   if (!orderCondition) return {};
 
+  // generateOrderCondition saves a column with no mapping (ticketNumber, dueDate, ...) under its
+  // own name, so a name with no reverse mapping is that column.
   const returnObj = {
-    sortField: reverseMappedFields[orderCondition.fieldName],
+    sortField:
+      reverseMappedFields[orderCondition.fieldName] ?? orderCondition.fieldName,
     sortOrder: orderCondition.order,
   };
 

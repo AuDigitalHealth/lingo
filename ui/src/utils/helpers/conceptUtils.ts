@@ -101,25 +101,22 @@ export function filterByLabel(productLabels: Product[], label: string) {
 }
 
 export function getProductDisplayName(productModel: ProductSummary) {
-  // TODO: Refactor this properly
   if (!productModel) {
     return '';
   }
-  if (
-    (productModel.subjects && productModel.subjects.length > 0
-      ? productModel.subjects.pop()?.newConcept
-      : false) ||
-    !productModel.subjects ||
-    productModel.subjects.length === 0
-  ) {
+  // Read the last subject without pop(): this runs while rendering a loading message, and pop()
+  // emptied the caller's subjects array (and, being called twice, returned the second-last one).
+  const subjects = productModel.subjects ?? [];
+  const lastSubject = subjects[subjects.length - 1];
+  if (!lastSubject || lastSubject.newConcept) {
     const ctppProducts = productModel.nodes.filter(
       product => product.label === 'CTPP' && product.newConcept,
     );
-    if (ctppProducts && ctppProducts.length > 0) {
+    if (ctppProducts.length > 0) {
       return ctppProducts[0].newConceptDetails?.preferredTerm;
     }
   }
-  return productModel.subjects?.pop()?.preferredTerm;
+  return lastSubject?.preferredTerm;
 }
 export function isFsnToggleOn(): boolean {
   return localStorage.getItem('fsn_toggle') === 'true' ? true : false;

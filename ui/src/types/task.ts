@@ -18,13 +18,14 @@ import { JiraUser } from './JiraUserResponse';
 
 export interface Task {
   assignee: UserDetails;
-  branchBaseTimeStamp: number;
-  branchHeadTimeStamp: number;
+  // Spelt as api/.../util/Task.java serialises them.
+  branchBaseTimestamp: number;
+  branchHeadTimestamp: number;
   branchPath: string;
   branchState: BranchState;
   created: string;
   description: string;
-  feedBackMessageStatus: string;
+  feedbackMessagesStatus: string;
   key: string;
   latestValidationStatus?: ValidationStatus;
   projectKey: string;

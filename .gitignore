@@ -5,6 +5,7 @@
 .DS_Store
 api/src/main/resources/static
 ui/reports
+ui/coverage
 setenv.sh
 .env
 api/.env

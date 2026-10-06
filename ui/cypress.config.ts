@@ -27,6 +27,9 @@ const apUrl = `${process.env.VITE_AP_URL || ''}`;
 const snowStormUrl = `${process.env.VITE_SNOWSTORM_URL || ''}`;
 const apProjectKey = `${process.env.IHTSDO_PROJECT_KEY || 'AUAMT'}`;
 const apDefaultBranch = 'MAIN/SNOMEDCT-AU/AUAMT';
+// ProductCreation takes upwards of 30 minutes, so it is left out of a default run. Set
+// CYPRESS_RUN_PRODUCT_CREATION=true to include it.
+const runProductCreation = process.env.CYPRESS_RUN_PRODUCT_CREATION === 'true';
 
 export default defineConfig({
   projectId: 'jvymjj',
@@ -57,6 +60,7 @@ export default defineConfig({
       });
     },
     baseUrl: frontendUrl,
+    excludeSpecPattern: runProductCreation ? [] : ['**/ProductCreation.cy.ts'],
     experimentalStudio: false,
     experimentalMemoryManagement: true,
     numTestsKeptInMemory: 4,

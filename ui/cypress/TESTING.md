@@ -48,6 +48,29 @@ npx cypress run --spec "cypress/e2e/BacklogSpec.cy.ts" \
   --browser electron --headless
 ```
 
+`ProductCreation.cy.ts` is excluded by default because it takes upwards of 30
+minutes. To include it, set `CYPRESS_RUN_PRODUCT_CREATION=true`:
+
+```bash
+CYPRESS_RUN_PRODUCT_CREATION=true npm run cypress:run
+```
+
+### Running against a local build
+
+To test UI or backend changes that are not yet deployed, serve a production
+build of the UI locally and point its proxy at the backend to test. The Vite
+dev server (`npm run dev`) is not suitable here: it serves the app as hundreds
+of unbundled modules, and page loads stall past Cypress's `pageLoadTimeout`
+after a few specs.
+
+```bash
+# local-snomio.ihtsdotools.org must resolve to 127.0.0.1 (in /etc/hosts), so
+# the IMS cookie for .ihtsdotools.org is sent to it
+VITE_SNOMIO_URL=http://localhost:8091 npx vite build --outDir /tmp/lingo-ui
+VITE_SNOMIO_URL=http://localhost:8091 npx vite preview --outDir /tmp/lingo-ui --port 5175
+VITE_SNOMIO_UI_TEST_URL=https://local-snomio.ihtsdotools.org:5175 npm run cypress:run
+```
+
 ### Required environment variables
 
 | Variable                  | Description                             | Example                                                     |

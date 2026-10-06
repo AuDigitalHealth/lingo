@@ -77,6 +77,8 @@ public class Task {
     NEW("New"),
     @JsonProperty("In Progress")
     IN_PROGRESS("In Progress"),
+    @JsonProperty("Ready For Review")
+    READY_FOR_REVIEW("Ready For Review"),
     @JsonProperty("In Review")
     IN_REVIEW("In Review"),
     @JsonProperty("Review Completed")

@@ -10,9 +10,15 @@ allowBuilds:
 # brace-expansion is present on both its 1.x and 2.x lines. The 1.x line is patched within itself
 # (1.1.16), but CVE-2026-14257 is only fixed on the current line (5.0.8), so 2.x consumers are
 # forced up to it - brace-expansion's single-function API (`expand(str)`) is stable across majors.
+# The export is not: 5.x has no default export, and minimatch 8 and 9 call it as one, so any brace
+# pattern they are given throws "brace_expansion_1.default is not a function" (test-exclude's
+# default excludes, under @vitest/coverage-v8, were the first to hit it). Their consumers are moved
+# to minimatch 10.2.6, which is written against brace-expansion 5 and keeps the same named exports.
 overrides:
   brace-expansion@1: 1.1.16
   brace-expansion@2: 5.0.8
+  minimatch@8: 10.2.6
+  minimatch@9: 10.2.6
   fast-uri: ^3.1.6
   linkify-it: ^5.0.2
   postcss: ^8.5.18

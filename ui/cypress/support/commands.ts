@@ -77,18 +77,31 @@ Cypress.Commands.add(
 );
 
 Cypress.Commands.add('login', (email: string, password: string) => {
-  cy.session(email, () => {
-    cy.visit('/login');
-    cy.contains('Log In').click();
+  // Shared across specs so a run logs in to IMS once rather than once per spec: the IMS login
+  // page intermittently fails to load within pageLoadTimeout, and every extra login is another
+  // chance of that failing a whole spec. validate re-runs the login once the cookie stops working
+  // (LogoutSpec ends the session part-way through a run).
+  cy.session(
+    email,
+    () => {
+      cy.visit('/login');
+      cy.contains('Log In').click();
 
-    cy.url().should('include', '.ihtsdotools.org');
+      cy.url().should('include', '.ihtsdotools.org');
 
-    cy.get('#username').type(Cypress.env('ims_username'));
-    cy.get('#password').type(Cypress.env('ims_password'));
-    cy.contains('Sign In').click();
+      cy.get('#username').type(Cypress.env('ims_username'));
+      cy.get('#password').type(Cypress.env('ims_password'));
+      cy.contains('Sign In').click();
 
-    cy.url().should('include', 'snomio');
-  });
+      cy.url().should('include', 'snomio');
+    },
+    {
+      cacheAcrossSpecs: true,
+      validate() {
+        cy.request('/api/auth').its('status').should('eq', 200);
+      },
+    },
+  );
 });
 
 Cypress.Commands.add('waitForGetTicketList', callback => {
@@ -442,12 +455,16 @@ Cypress.Commands.add('interceptPostTicketFilter', () => {
   }).as('postTicketFilter');
 });
 
+// These fetch through the backend, whose first request after login validates the IMS cookie
+// remotely; cy.wrap's default 4s timeout is shorter than that cold round trip.
+const SET_UP_TIMEOUT = 30000;
+
 Cypress.Commands.add('setUpIteration', () => {
-  cy.wrap(setUpIteration());
+  cy.wrap(setUpIteration(), { timeout: SET_UP_TIMEOUT });
 });
 
 Cypress.Commands.add('setUpExternalRequestor', () => {
-  cy.wrap(setUpExternalRequestor());
+  cy.wrap(setUpExternalRequestor(), { timeout: SET_UP_TIMEOUT });
 });
 
 /** Action that conditionally skips tests based on a given input */

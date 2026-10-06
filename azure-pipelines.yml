@@ -356,6 +356,79 @@ jobs:
           pnpm run lint
         displayName: 'pnpm run lint (ESLint, --max-warnings 0)'
 
+  # UI unit tests (Vitest). The Maven build skips them (-DskipUITests defaults to true in
+  # ui/pom.xml), so this job is the only place they run in CI. Like ui_lint it sits beside the
+  # build rather than ahead of it, and its failure still fails the pipeline.
+  - job: ui_unit_tests
+    displayName: "Test UI (Vitest)"
+    pool:
+      vmImage: ubuntu-latest
+    steps:
+      - checkout: self
+
+      - task: NodeTool@0
+        displayName: 'Use Node 22.13.0'
+        inputs:
+          versionSpec: '22.13.0'
+
+      - script: |
+          set -euo pipefail
+          # Not via corepack - see the same step in ui_lint.
+          npm install -g pnpm@11.1.1
+          pnpm --version
+        displayName: 'Install pnpm 11.1.1'
+
+      - script: mkdir -p $(Pipeline.Workspace)/.pnpm-store
+        displayName: 'Create pnpm store directory'
+
+      - task: Cache@2
+        displayName: Cache pnpm store
+        inputs:
+          key: 'pnpm | "$(Agent.OS)" | $(Build.SourcesDirectory)/ui/package.json'
+          restoreKeys: |
+            pnpm | "$(Agent.OS)"
+          path: $(Pipeline.Workspace)/.pnpm-store
+
+      - task: Cache@2
+        displayName: Cache UI node_modules
+        inputs:
+          key: 'uinodemodules | "$(Agent.OS)" | $(Build.SourcesDirectory)/ui/pnpm-lock.yaml'
+          restoreKeys: |
+            uinodemodules | "$(Agent.OS)"
+          path: $(Build.SourcesDirectory)/ui/node_modules
+
+      - script: |
+          set -euo pipefail
+          mkdir -p ~/.config/pnpm
+          echo "store-dir=$(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/rc
+          cd ui
+          pnpm install --frozen-lockfile --prefer-offline
+        displayName: 'pnpm install (UI)'
+
+      - script: |
+          set -euo pipefail
+          cd ui
+          pnpm run test:coverage
+        displayName: 'pnpm run test:coverage (Vitest)'
+
+      - task: PublishTestResults@2
+        displayName: Publish UI test results
+        condition: succeededOrFailed()
+        inputs:
+          testResultsFormat: JUnit
+          testResultsFiles: 'ui/reports/junit.xml'
+          testRunTitle: 'UI unit tests (Vitest)'
+          failTaskOnMissingResultsFile: true
+
+      # Kept as an artifact rather than published as code coverage: the build job already
+      # publishes JaCoCo coverage for this run, and a second publish would compete with it.
+      - task: PublishPipelineArtifact@1
+        displayName: Publish UI coverage report
+        condition: succeededOrFailed()
+        inputs:
+          targetPath: 'ui/coverage'
+          artifact: 'ui-coverage'
+
   - job: set_image_tag
     displayName: Set Image Tag
     steps:

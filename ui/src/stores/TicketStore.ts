@@ -73,32 +73,22 @@ const useTicketStore = create<TicketStoreConfig>()((set, get) => ({
     return returnTickets;
   },
   mergeTicket: (updatedTicket: Ticket) => {
-    let updatedTickets = get().tickets;
-    // if it exists in the store already, merge it with the existing ticket
-    if (
-      get().tickets.filter(ticket => {
-        return ticket.id === updatedTicket.id;
-      }).length === 1
-    ) {
-      updatedTickets = get().tickets.map((ticket: Ticket): Ticket => {
-        return ticket.id === updatedTicket.id ? updatedTicket : ticket;
-      });
-      // else, add it to the ticket list
-    } else {
-      updatedTickets.push(updatedTicket);
-    }
+    const tickets = get().tickets;
+    // Replace the ticket if the store has it, else add it. Always a new array, so the previous
+    // state is left as it was.
+    const updatedTickets = tickets.some(
+      ticket => ticket.id === updatedTicket.id,
+    )
+      ? tickets.map(ticket =>
+          ticket.id === updatedTicket.id ? updatedTicket : ticket,
+        )
+      : [...tickets, updatedTicket];
 
-    if (get().pagedTickets !== undefined) {
-      const updatedTickets = get().pagedTickets?.map(ticket => {
-        if (ticket.id === updatedTicket.id) {
-          return updatedTicket;
-        }
-        return ticket;
-      });
-      if (updatedTickets !== undefined) {
-        set({ pagedTickets: [...updatedTickets] });
-      }
-    }
+    const updatedPagedTickets = get().pagedTickets?.map(ticket =>
+      ticket.id === updatedTicket.id ? updatedTicket : ticket,
+    );
+
+    set({ tickets: updatedTickets, pagedTickets: updatedPagedTickets });
   },
   deleteTicket: (ticketId: number) => {
     // Remove the ticket from pagedTickets if it exists
@@ -112,20 +102,14 @@ const useTicketStore = create<TicketStoreConfig>()((set, get) => ({
     }
   },
   mergeTickets: (updatedTickets: Ticket[]) => {
-    const currentTickets = get().tickets;
-
     updatedTickets.forEach(updatedTicket => {
-      if (get().pagedTickets !== undefined) {
-        get().pagedTickets?.forEach(ticket => {
-          if (updatedTicket.id === ticket.id) {
-            get().mergeTicket(updatedTicket);
-          }
-        });
+      if (get().pagedTickets?.some(ticket => ticket.id === updatedTicket.id)) {
+        get().mergeTicket(updatedTicket);
       }
     });
 
-    sortTicketsByPriority(currentTickets);
-    set({ tickets: [...currentTickets] });
+    // Sorted after the merges, from the current state rather than a copy taken before them.
+    set({ tickets: sortTicketsByPriority([...get().tickets]) });
   },
   addTicket: (newTicket: Ticket) => {
     set({ tickets: get().tickets.concat(newTicket) });

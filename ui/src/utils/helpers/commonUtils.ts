@@ -17,12 +17,16 @@
 import { NonDefiningProperty } from '../../types/product.ts';
 
 export function detectDelimiter(inputString: string): string | null {
-  // Define the potential delimiters
-  const delimiters = [',', '\t', '\r\n', '\n'];
+  // Any line ending counts as a newline: '\r\n' and '\n' were counted separately, so text pasted
+  // from Windows or Excel looked like two delimiters. Callers trim each value, which removes the
+  // '\r' left behind by splitting on '\n'. Surrounding whitespace is ignored, so a trailing
+  // newline after a comma list is not a second delimiter.
+  const delimiters = [',', '\t', '\n'];
+  const trimmed = inputString.trim();
 
   // Count the occurrences of each delimiter
   const counts = delimiters.map(delimiter => {
-    return inputString.split(delimiter).length - 1;
+    return trimmed.split(delimiter).length - 1;
   });
 
   const activeDelimiterCount = counts.filter(c => c > 0);
