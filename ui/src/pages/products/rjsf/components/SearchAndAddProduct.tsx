@@ -129,7 +129,7 @@ const SearchAndAddProduct: React.FC<SearchAndAddProductProps> = ({
     <BaseModal open={open} handleClose={handleClose}>
       <BaseModalHeader title={`Add ${productTitle}`} />
       <BaseModalBody sx={{ width: '600px' }}>
-        <Box width={500}>
+        <Box width={500} data-testid="search-and-add-modal">
           {task?.branchPath && (
             <EclAutocomplete
               idSchema={idSchema}
@@ -176,6 +176,7 @@ const SearchAndAddProduct: React.FC<SearchAndAddProductProps> = ({
               color="primary"
               onClick={handleAdd}
               disabled={!productDetails || loading}
+              data-testid="search-and-add-btn"
               size="small"
             >
               Add

@@ -56,6 +56,7 @@ export default function TaskAssociationModal({
             variant="contained"
             onClick={handleSubmit}
             disabled={!selectedTask}
+            data-testid="ticket-task-association-submit"
             loading={useUpdateTaskAssociationMutation.isPending}
           >
             Add Association

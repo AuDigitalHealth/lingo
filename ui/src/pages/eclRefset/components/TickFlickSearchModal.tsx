@@ -408,6 +408,7 @@ export default function TickFlickSearchModal({
                 fullWidth
                 maxRows={15}
                 label="Selected concept IDs"
+                data-testid="tnf-selected-concept-ids"
                 value={selectedConceptIds.join('\n')}
                 helperText={
                   !uniqueConceptIds.length
@@ -478,6 +479,7 @@ export default function TickFlickSearchModal({
                 loading={validateLoading || isActionLoading}
                 disabled={!uniqueConceptIds.length}
                 onClick={() => onConfirm()}
+                data-testid="tnf-search-modal-confirm-btn"
                 sx={{ color: '#fff', textTransform: 'none' }}
               >
                 {capitalize(action)}

@@ -215,21 +215,6 @@ export function useConceptsByEclAllPages(
   const { limit = 50, offset = 0, activeFilter, termActive } = options ?? {};
   let searchTerm = options?.term;
   const { serviceStatus } = useServiceStatus();
-  const [isLoading, setIsLoading] = useState(false);
-  const [error, setError] = useState<unknown>(null);
-  const [combinedData, setCombinedData] = useState<{
-    items: TickFlickRefsetConcept[];
-    total: number;
-    limit: number;
-    offset: number;
-    searchAfter: string;
-    searchAfterArray: string[];
-  } | null>(null);
-  const [isFetching, setIsFetching] = useState(false);
-  const [fetchStatus, setFetchStatus] = useState<
-    'idle' | 'fetching' | 'error' | 'success'
-  >('idle');
-
   if (searchTerm && searchTerm.length < 3) searchTerm = '';
 
   const shouldCall = () => {
@@ -298,73 +283,48 @@ export function useConceptsByEclAllPages(
     return allItems;
   };
 
-  const fetchAllData = async () => {
-    if (!shouldCall()) {
-      return;
-    }
-
-    setIsLoading(true);
-    setIsFetching(true);
-    setFetchStatus('fetching');
-
-    try {
-      let allResults: TickFlickRefsetConcept[] = [];
-      let totalItems = 0;
-
-      // Fetch results for each ECL query
-
-      const result = await fetchAllPagesForEcl(ecls);
-      allResults = [...allResults, ...result];
-      totalItems += result.length;
-
-      // Create a combined response with all items from all ECLs
-      const mergedResponse = {
-        items: allResults,
-        total: totalItems,
-        limit,
-        offset,
-        searchAfter: '',
-        searchAfterArray: [],
-      };
-
-      setCombinedData(mergedResponse);
-      setFetchStatus('success');
-    } catch (err) {
-      setError(err);
-      setFetchStatus('error');
-
-      const axiosError = err as AxiosError<SnowstormError>;
-      if (axiosError.response?.status !== 400) {
-        snowstormErrorHandler(err, 'Search Failed', serviceStatus);
-      }
-    } finally {
-      setIsLoading(false);
-      setIsFetching(false);
-    }
-  };
+  // A React Query query rather than local state, so that invalidating the
+  // `concept-${branch}-${ecl}` keys after a change (as the Tick and Flick add,
+  // retire and replace actions do) refetches the list.
+  const { isLoading, data, error, fetchStatus, isFetching, refetch } = useQuery(
+    {
+      queryKey: [
+        `concept-${branch}-${ecls}-${searchTerm ?? ''}-${limit}-${offset}-${activeFilter}-${termActive}-allPages`,
+      ],
+      queryFn: async () => {
+        const items = await fetchAllPagesForEcl(ecls);
+        return {
+          items,
+          total: items.length,
+          limit,
+          offset,
+          searchAfter: '',
+          searchAfterArray: [] as string[],
+        };
+      },
+      retry: 0,
+      refetchOnWindowFocus: false,
+      enabled: shouldCall(),
+    },
+  );
 
   useEffect(() => {
-    void fetchAllData();
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [
-    branch,
-    ecls,
-    searchTerm,
-    limit,
-    offset,
-    activeFilter,
-    termActive,
-    serviceStatus?.snowstorm.running,
-  ]);
+    if (error) {
+      const axiosError = error as AxiosError<SnowstormError>;
+      if (axiosError.response?.status !== 400) {
+        snowstormErrorHandler(error, 'Search Failed', serviceStatus);
+      }
+    }
+  }, [error, serviceStatus]);
 
   return {
     isLoading,
-    data: combinedData,
+    data,
     error,
     fetchStatus,
     searchTerm,
     isFetching,
-    refetch: fetchAllData,
+    refetch,
   };
 }
 

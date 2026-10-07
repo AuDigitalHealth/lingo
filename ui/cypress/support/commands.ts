@@ -294,6 +294,27 @@ Cypress.Commands.add('waitForCreateBulkBrandPack', (branch: string) => {
   }).as('postBulkBrandPack');
 });
 
+Cypress.Commands.add('waitForCalculateUpdateMedication', (branch: string) => {
+  cy.intercept({
+    method: 'POST',
+    url: `/api/${branch}/medications/product/*/$calculateUpdate`,
+  }).as('postCalculateUpdateMedication');
+});
+
+Cypress.Commands.add('waitForUpdateMedication', (branch: string) => {
+  cy.intercept({
+    method: 'PUT',
+    url: `/api/${branch}/medications/product/*`,
+  }).as('putMedication');
+});
+
+Cypress.Commands.add('waitForEditDescriptions', (branch: string) => {
+  cy.intercept({
+    method: 'PUT',
+    url: `/api/${branch}/product-model/*/descriptions`,
+  }).as('putDescriptions');
+});
+
 Cypress.Commands.add('waitForConceptSearch', (branch: string) => {
   cy.intercept({
     method: 'GET',

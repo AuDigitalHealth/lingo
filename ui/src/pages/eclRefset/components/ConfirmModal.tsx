@@ -47,6 +47,7 @@ export default function ConfirmModal({
                 disabled={confirmDisabled}
                 onClick={() => onConfirm()}
                 color={confirmButtonColor}
+                data-testid="confirm-modal-confirm-btn"
                 sx={{ color: '#fff' }}
               >
                 {confirmButtonTitle}

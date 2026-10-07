@@ -39,7 +39,8 @@
     "check-licenses": "node check-licenses.cjs",
     "record-npm-dependency-licenses": "node record-npm-dependency-licenses.cjs",
     "cypress:open": "cypress open",
-    "cypress:run": "cypress run --browser electron --headless"
+    "cypress:run": "cypress run --browser electron --headless",
+    "cypress:regression": "CYPRESS_RUN_REGRESSION=true cypress run --browser electron --headless --spec 'cypress/e2e/regression/**/*.cy.ts'"
   },
   "dependencies": {
     "@aehrc/ecl-editor-react": "^1.1.2",

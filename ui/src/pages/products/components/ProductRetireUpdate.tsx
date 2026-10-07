@@ -109,6 +109,7 @@ export const ProductRetireUpdate: React.FC<ProductRetireUpdateProps> = ({
   return (
     <Paper
       elevation={1}
+      data-testid={`retire-update-panel-${index}`}
       sx={{
         p: 2,
         mb: 1,
@@ -145,6 +146,7 @@ export const ProductRetireUpdate: React.FC<ProductRetireUpdateProps> = ({
           <div style={{ display: 'flex', alignItems: 'center' }}>
             <Tooltip title="Open in TS Browser" arrow>
               <Link
+                data-testid="ts-browser-link"
                 href={conceptBrowserUrl}
                 target="_blank"
                 rel="noopener noreferrer"
@@ -227,6 +229,7 @@ export const ProductRetireUpdate: React.FC<ProductRetireUpdateProps> = ({
                   control={
                     <Switch
                       checked={retireAndReplace}
+                      data-testid="retire-and-replace-switch"
                       onChange={e => {
                         const isChecked = e.target.checked;
                         setRetireAndReplace(isChecked);
@@ -246,6 +249,7 @@ export const ProductRetireUpdate: React.FC<ProductRetireUpdateProps> = ({
                   control={
                     <Switch
                       checked={conceptEdit}
+                      data-testid="edit-in-place-switch"
                       onChange={e => {
                         const isChecked = e.target.checked;
                         setConceptEdit(isChecked);
@@ -287,6 +291,7 @@ export const ProductRetireUpdate: React.FC<ProductRetireUpdateProps> = ({
                           {...field}
                           labelId={`inactivation-reason-label-${index}`}
                           label="Inactivation Reason"
+                          data-testid="inactivation-reason-select"
                           fullWidth
                           value={field.value ?? ''}
                           onChange={e => {

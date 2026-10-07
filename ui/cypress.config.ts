@@ -30,6 +30,10 @@ const apDefaultBranch = 'MAIN/SNOMEDCT-AU/AUAMT';
 // ProductCreation takes upwards of 30 minutes, so it is left out of a default run. Set
 // CYPRESS_RUN_PRODUCT_CREATION=true to include it.
 const runProductCreation = process.env.CYPRESS_RUN_PRODUCT_CREATION === 'true';
+// The regression specs (cypress/e2e/regression) author real products on a throwaway task and
+// take a long time, so they too are left out of a default run. `npm run cypress:regression`
+// runs them on their own.
+const runRegression = process.env.CYPRESS_RUN_REGRESSION === 'true';
 
 export default defineConfig({
   projectId: 'jvymjj',
@@ -60,7 +64,10 @@ export default defineConfig({
       });
     },
     baseUrl: frontendUrl,
-    excludeSpecPattern: runProductCreation ? [] : ['**/ProductCreation.cy.ts'],
+    excludeSpecPattern: [
+      ...(runProductCreation ? [] : ['**/ProductCreation.cy.ts']),
+      ...(runRegression ? [] : ['**/regression/**']),
+    ],
     experimentalStudio: false,
     experimentalMemoryManagement: true,
     numTestsKeptInMemory: 4,

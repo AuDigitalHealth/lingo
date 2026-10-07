@@ -65,9 +65,13 @@ export default function AdditionalFieldInput({
     setUpdatedValue(initialValue);
   }, [initialValue]);
 
+  // A date the picker reports as out of range is still a valid date, so it
+  // reaches updatedValue; without this it could be saved while the field said
+  // it was not allowed.
+  const [inputHasError, setInputHasError] = useState(false);
   const submittable = useMemo(() => {
-    return initialValue?.valueOf !== updatedValue?.valueOf;
-  }, [updatedValue, initialValue]);
+    return initialValue?.valueOf !== updatedValue?.valueOf && !inputHasError;
+  }, [updatedValue, initialValue, inputHasError]);
 
   const [disabled, setDisabled] = useState(false);
   const [deleteModalOpen, setDeleteModalOpen] = useState(false);
@@ -159,6 +163,7 @@ export default function AdditionalFieldInput({
             type={type}
             setUpdatedValue={setUpdatedValue}
             disabled={disabled || !canEdit}
+            onErrorChange={setInputHasError}
           />
         )}
         {type.type === AdditionalFieldTypeEnum.NUMBER && (
@@ -242,6 +247,7 @@ interface AdditionalFieldDateInputProps {
   type: AdditionalFieldType;
   disabled: boolean;
   setUpdatedValue: (value: AdditionalFieldValueUnversioned | undefined) => void;
+  onErrorChange?: (hasError: boolean) => void;
 }
 interface AdditionalFieldTypeInputProps {
   id: string | undefined;
@@ -257,8 +263,12 @@ export function AdditionalFieldDateInput({
   type,
   disabled,
   setUpdatedValue,
+  onErrorChange,
 }: AdditionalFieldDateInputProps) {
   const [error, setError] = useState<DateValidationError | null>(null);
+  useEffect(() => {
+    onErrorChange?.(error !== null);
+  }, [error, onErrorChange]);
 
   const errorMessage = useMemo(() => {
     switch (error) {

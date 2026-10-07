@@ -219,6 +219,7 @@ export default function ProductPreviewSimple({
                     {isSimpleEdit && (
                       <IconButton
                         size="small"
+                        data-testid="edit-terms-btn"
                         onClick={e => {
                           e.stopPropagation();
                           setEditModalOpen(true);
@@ -277,6 +278,7 @@ export default function ProductPreviewSimple({
                     {isSimpleEdit && (
                       <IconButton
                         size="small"
+                        data-testid="edit-terms-btn"
                         onClick={e => {
                           e.stopPropagation();
                           setEditModalOpen(true);

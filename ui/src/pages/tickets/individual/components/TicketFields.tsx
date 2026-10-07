@@ -128,7 +128,10 @@ export default function TicketFields({
             </Grid>
             {ticket?.dueDate && (
               <Grid item>
-                <Typography variant="caption">
+                <Typography
+                  variant="caption"
+                  data-testid="ticket-due-date-value"
+                >
                   {new Date(ticket.dueDate).toLocaleDateString(undefined, {
                     day: '2-digit',
                     month: '2-digit',

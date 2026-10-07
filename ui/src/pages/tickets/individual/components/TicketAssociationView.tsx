@@ -68,6 +68,7 @@ function TicketAssociationView({ ticket }: TicketAssociationViewProps) {
               size="small"
               onClick={() => setAddModalOpen(true)}
               startIcon={<Add />}
+              data-testid="ticket-association-add"
               disabled={false}
             >
               Add Association
@@ -191,6 +192,7 @@ function TicketAssociationList({
                       edge="end"
                       aria-label="delete"
                       color="error"
+                      data-testid={`ticket-association-delete-${association.id}`}
                       onClick={() => {
                         setDeleteModalOpen(true);
                         setAssociationToDelete(association);
@@ -269,6 +271,7 @@ function TicketAssociationModal({
             variant="contained"
             onClick={handleSubmit}
             disabled={!selectedTicket}
+            data-testid="ticket-association-submit"
           >
             Add Association
           </Button>

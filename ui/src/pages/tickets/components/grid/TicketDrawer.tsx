@@ -90,6 +90,7 @@ export default function TicketDrawer({ onDelete }: TicketDrawerProps) {
                   reverseAction="Return To Screen"
                 />
                 <IconButton
+                  data-testid="ticket-delete"
                   onClick={() => {
                     setDeleteConfirmationModalOpen(true);
                   }}

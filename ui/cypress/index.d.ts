@@ -45,6 +45,9 @@ declare namespace Cypress {
     waitForCalculateDeviceLoad(branch: string): Chainable<void>;
     waitForCalculateBrandPackLoad(branch: string): Chainable<void>;
     waitForCreateMedication(branch: string): Chainable<void>;
+    waitForCalculateUpdateMedication(branch: string): Chainable<void>;
+    waitForUpdateMedication(branch: string): Chainable<void>;
+    waitForEditDescriptions(branch: string): Chainable<void>;
     waitForCreateDevice(branch: string): Chainable<void>;
     waitForCreateTpBrand(branch: string): Chainable<void>;
     waitForCreateBulkBrandPack(branch: string): Chainable<void>;

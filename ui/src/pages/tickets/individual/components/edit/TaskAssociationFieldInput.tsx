@@ -82,6 +82,7 @@ export default function TaskAssociationFieldInput({
               size="small"
               aria-label="delete"
               color="error"
+              data-testid="ticket-task-delete"
               sx={{ mt: 0.25, marginLeft: '5px' }}
               onClick={() => {
                 setDeleteModalOpen(true);
@@ -113,6 +114,7 @@ export default function TaskAssociationFieldInput({
             <UnableToEditTicketTooltip canEdit={canEdit}>
               <Button
                 onClick={() => setTaskAssociationModalOpen(true)}
+                data-testid="ticket-task-add"
                 color="success"
                 variant="contained"
                 size="small"

@@ -176,6 +176,7 @@ export default function CustomTicketExternalRequestorSelection({
           open={pendingRequestor !== null}
           handleClose={cancelAdd}
           sx={{ minWidth: '420px' }}
+          id="er-date-dialog"
         >
           <BaseModalHeader title="Add External Requestor" />
           <BaseModalBody sx={{ alignItems: 'stretch' }}>
@@ -200,7 +201,12 @@ export default function CustomTicketExternalRequestorSelection({
                   value={selectedDate}
                   onChange={setSelectedDate}
                   slotProps={{
-                    textField: { size: 'small', sx: { width: 220 } },
+                    textField: {
+                      size: 'small',
+                      sx: { width: 220 },
+                      // @ts-expect-error data-* attributes pass through to the root
+                      'data-testid': 'er-date-input',
+                    },
                     field: { clearable: true },
                   }}
                 />
@@ -224,6 +230,7 @@ export default function CustomTicketExternalRequestorSelection({
                 size="small"
                 variant="contained"
                 onClick={confirmAdd}
+                data-testid="er-date-confirm"
               >
                 {selectedDate ? 'Add with date' : 'Add without date'}
               </Button>
@@ -231,6 +238,7 @@ export default function CustomTicketExternalRequestorSelection({
           />
         </BaseModal>
         <Select
+          id={`ticket-er-select-${id}`}
           key={id}
           multiple={true}
           value={typedExternalRequestors ?? []}
@@ -239,6 +247,9 @@ export default function CustomTicketExternalRequestorSelection({
           disabled={disabled || !canEdit}
           sx={{ width: '100%' }}
           input={border ? <Select /> : <StyledSelect />}
+          MenuProps={{
+            PaperProps: { id: `ticket-er-select-${id}-container` },
+          }}
           renderValue={selected => (
             <Stack gap={1} direction="row" flexWrap="wrap">
               {[...selected]

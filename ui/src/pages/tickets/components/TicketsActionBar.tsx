@@ -493,6 +493,7 @@ export default function TicketsActionBar({
             size="small"
             label="Preset name"
             placeholder="e.g. ADHA export"
+            inputProps={{ 'data-testid': 'export-preset-name' }}
             value={newPresetName}
             onChange={e => setNewPresetName(e.target.value)}
           />
@@ -515,6 +516,7 @@ export default function TicketsActionBar({
               variant="contained"
               disabled={!newPresetName.trim() || createPreset.isPending}
               onClick={handleSaveNewPreset}
+              data-testid="export-preset-name-save"
             >
               Save
             </Button>
@@ -537,7 +539,11 @@ export default function TicketsActionBar({
             overflowX: 'hidden',
           }}
         >
-          <Typography variant="body2" sx={{ mb: 2 }}>
+          <Typography
+            variant="body2"
+            sx={{ mb: 2 }}
+            data-testid="export-ticket-count"
+          >
             {totalRecords !== undefined
               ? `Exporting ${totalRecords} ticket${totalRecords !== 1 ? 's' : ''} based on the current filters.`
               : 'Export tickets matching the current filters.'}
@@ -554,6 +560,7 @@ export default function TicketsActionBar({
                 label="Load preset"
                 value={selectedPresetId}
                 onChange={handleLoadPreset}
+                data-testid="export-preset-select"
               >
                 <MenuItem value="">
                   <em>None</em>
@@ -572,6 +579,7 @@ export default function TicketsActionBar({
                 setNewPresetName('');
                 setSavePresetOpen(true);
               }}
+              data-testid="export-preset-save"
             >
               Save as…
             </Button>
@@ -580,6 +588,7 @@ export default function TicketsActionBar({
               variant="outlined"
               disabled={selectedPresetId === '' || updatePreset.isPending}
               onClick={handleUpdatePreset}
+              data-testid="export-preset-update"
             >
               Update
             </Button>
@@ -590,6 +599,7 @@ export default function TicketsActionBar({
                   color="error"
                   disabled={selectedPresetId === '' || deletePreset.isPending}
                   onClick={handleDeletePreset}
+                  data-testid="export-preset-delete"
                 >
                   <DeleteOutlineIcon fontSize="small" />
                 </IconButton>
@@ -814,6 +824,7 @@ export default function TicketsActionBar({
               startIcon={<FileDownload />}
               disabled={selectedColumns.length === 0}
               onClick={() => void handleBacklogExport()}
+              data-testid="export-submit"
             >
               Export
             </Button>
@@ -845,6 +856,7 @@ export default function TicketsActionBar({
             startIcon={<FileDownload />}
             disabled={backlogExportLoading}
             onClick={openExportModal}
+            data-testid="backlog-export-open"
           >
             {backlogExportLoading ? 'Exporting...' : 'Export Backlog to CSV'}
           </Button>

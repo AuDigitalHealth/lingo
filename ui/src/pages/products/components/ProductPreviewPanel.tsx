@@ -361,6 +361,7 @@ function ProductPreviewPanel({
                     {isSimpleEdit && (
                       <IconButton
                         size="small"
+                        data-testid="edit-terms-btn"
                         onClick={e => {
                           e.stopPropagation();
                           setEditModalOpen(true);
@@ -448,6 +449,7 @@ function ProductPreviewPanel({
                     {isSimpleEdit && (
                       <IconButton
                         size="small"
+                        data-testid="edit-terms-btn"
                         onClick={e => {
                           e.stopPropagation();
                           setEditModalOpen(true);

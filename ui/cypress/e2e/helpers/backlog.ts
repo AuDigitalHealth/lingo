@@ -14,7 +14,6 @@
 /// limitations under the License.
 ///
 
-import { promisify } from 'cypress/types/bluebird';
 import {
   ExternalRequestor,
   Iteration,
@@ -178,4 +177,130 @@ export async function setUpExternalRequestor(): Promise<ExternalRequestor> {
     );
   }
   return (await response.json()) as ExternalRequestor;
+}
+
+// Column positions in the backlog table, matching defaultTableFields in
+// src/pages/tickets/helpers/backlog.ts.
+export const columnsIndex = {
+  priority: 0,
+  ticketNumber: 1,
+  title: 2,
+  schedule: 3,
+  release: 4,
+  status: 5,
+  labels: 6,
+  externalRequestors: 7,
+  task: 8,
+  assignee: 9,
+  dueDate: 10,
+  created: 11,
+};
+
+export function openFilter(index: number) {
+  cy.get('.p-datatable-thead > tr > th')
+    .eq(index)
+    .find('.p-column-filter-menu-button')
+    .click();
+}
+
+export function testNumberOfRows(count: number) {
+  if (count === 0) {
+    cy.get('tbody > tr').contains('No Tickets Found');
+  } else {
+    // Exclude PrimeReact's empty-message row, which is a real <tr> in tbody
+    // that would otherwise be miscounted as a result.
+    cy.get('tbody > tr:not(.p-datatable-emptymessage)')
+      .should('exist')
+      .and('have.length', count);
+  }
+}
+
+// Saved filters and export presets are shared by the whole team, so a spec that
+// creates one must remove it. Looked up by name because afterEach does not know
+// the id a failed test was given.
+export function deleteTicketFilterByName(name: string) {
+  cy.request<{ id: number; name: string }[]>('/api/tickets/ticketFilters').then(
+    res => {
+      res.body
+        .filter(f => f.name === name)
+        .forEach(f => {
+          cy.request({
+            method: 'DELETE',
+            url: `/api/tickets/ticketFilters/${f.id}`,
+            failOnStatusCode: false,
+          });
+        });
+    },
+  );
+}
+
+export function deleteExportPresetByName(name: string) {
+  cy.request<{ id: number; name: string }[]>('/api/tickets/exportPresets').then(
+    res => {
+      res.body
+        .filter(p => p.name === name)
+        .forEach(p => {
+          cy.request({
+            method: 'DELETE',
+            url: `/api/tickets/exportPresets/${p.id}`,
+            failOnStatusCode: false,
+          });
+        });
+    },
+  );
+}
+
+// Runs action and yields the backlog search it triggers. The intercept is
+// registered fresh each time, so it always yields the search this action caused
+// rather than an earlier one still unconsumed on @getTicketList.
+export function captureSearch(action: () => void) {
+  cy.intercept('POST', '/api/tickets/search?**').as('capturedSearch');
+  action();
+  return cy.wait('@capturedSearch');
+}
+
+export function filterByTitle(title: string) {
+  openFilter(columnsIndex.title);
+  cy.get('[data-testid="title-filter-input"]').type(title, { delay: 50 });
+  captureSearch(() => {
+    cy.get('button[aria-label="Apply"]:visible').click();
+  });
+  cy.get('body').click();
+  testNumberOfRows(1);
+}
+
+// Picks a match mode in the open column filter menu.
+export function chooseFilterMatchMode(label: string) {
+  cy.get('.p-column-filter-matchmode-dropdown').click();
+  // The list scrolls, and these specs run with scrollBehavior: false.
+  cy.get('.p-dropdown-items-wrapper')
+    .find('li')
+    .contains(label)
+    .scrollIntoView()
+    .click();
+}
+
+export function saveFilterAsNew(name: string) {
+  cy.get('[data-testid="backlog-filter-save"]').click();
+  cy.get('body').then($body => {
+    // Once a filter is loaded the modal defaults to updating it.
+    if ($body.find('[data-testid="save-filter-mode-new"]').length > 0) {
+      cy.get('[data-testid="save-filter-mode-new"]').click();
+    }
+  });
+  cy.get('[data-testid="save-filter-modal-input"]').find('input').type(name);
+  cy.intercept('POST', '/api/tickets/ticketFilters').as('postTicketFilter');
+  cy.get('[data-testid="save-filter-modal-save"]').click();
+  return cy.wait('@postTicketFilter');
+}
+
+export function loadSavedFilter(name: string) {
+  cy.get('[data-testid="backlog-filter-load"]').click();
+  cy.get('[data-testid="load-filter-modal-input"]').click();
+  cy.get('[data-testid="load-filter-modal-input-dropdown"] li')
+    .contains(name)
+    .click();
+  return captureSearch(() => {
+    cy.get('[data-testid="load-filter-modal-submit"]').click();
+  });
 }

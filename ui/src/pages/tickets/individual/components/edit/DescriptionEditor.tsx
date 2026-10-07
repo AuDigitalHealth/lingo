@@ -61,6 +61,7 @@ export default function DescriptionEditor({
           marginTop: '1em',
           width: '100%',
         }}
+        data-testid="ticket-description-editor"
       >
         <RichTextEditor
           ref={rteRef}
@@ -119,6 +120,7 @@ export default function DescriptionEditor({
                   color="error"
                   sx={{ marginLeft: 'auto !important' }}
                   onClick={() => onCancel(false)}
+                  data-testid="ticket-description-cancel"
                 >
                   Cancel
                 </LoadingButton>
@@ -126,6 +128,7 @@ export default function DescriptionEditor({
                   variant="text"
                   size="small"
                   onClick={handleSubmitEditor}
+                  data-testid="ticket-description-save"
                   loading={isSending}
                 >
                   Save

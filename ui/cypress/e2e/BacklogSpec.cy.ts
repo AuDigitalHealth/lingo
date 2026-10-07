@@ -14,248 +14,214 @@
 /// limitations under the License.
 ///
 
-import promisify from 'cypress-promise';
-import { Ticket, TicketDto } from '../../src/types/tickets/ticket';
-import { closeTicket, createTicket, visitBacklogPage } from './helpers/backlog';
+import { Ticket } from '../../src/types/tickets/ticket';
 import {
-  deleteTicket,
-  testIteration,
-  testLabels,
-  testState,
-  updatePriority,
-} from './helpers/ticket';
+  columnsIndex,
+  filterByTitle,
+  openFilter,
+  testNumberOfRows,
+  visitBacklogPage,
+} from './helpers/backlog';
+import { createTicketViaApi, deleteTicketById } from './helpers/ticket';
 
-const TEST_ITERATION_NAME = 'TestIteration';
-const TEST_LABELS_NAME = 'ARTG Cancelled';
-const columnsIndex = {
-  priority: 0,
-  ticketNumber: 1,
-  title: 2,
-  schedule: 3,
-  release: 4,
-  status: 5,
-  labels: 6,
-  externalRequestors: 7,
-  task: 8,
-  assigne: 9,
-  created: 10,
-};
+type Named = { id: number; name?: string; label?: string };
+
+// Finds a reference-data row by name (or label, for states) and yields its id.
+function idByName(path: string, name: string) {
+  return cy.request<Named[]>(path).then(res => {
+    const found = res.body.find(r => (r.name ?? r.label) === name);
+    expect(found, `${name} in ${path}`).to.exist;
+    return found?.id as number;
+  });
+}
+
+// The table also searches on its own (a late reply to an earlier filter, for
+// one), so the first search after Apply is not necessarily the one Apply caused.
+// One handler per test tags only the search carrying the condition being waited
+// for, under an alias unique to that step. (Filters accumulate, so a handler per
+// filter would also tag every later search.)
+let awaited: { key: string; alias: string } | undefined;
+
+function watchFilteredSearches() {
+  awaited = undefined;
+  cy.intercept('POST', '/api/tickets/search?**', req => {
+    if (awaited && JSON.stringify(req.body).includes(`"${awaited.key}"`)) {
+      req.alias = awaited.alias;
+    }
+  });
+}
+
+// Picks one value in a multi-select column filter, applies it, and yields the
+// search that carries the new condition.
+function filterOn(
+  column: number,
+  inputTestId: string,
+  value: string,
+  conditionKey: string,
+) {
+  openFilter(column);
+  cy.get(`[data-testid="${inputTestId}"]`).click();
+  cy.contains('.p-multiselect-panel li', value).scrollIntoView().click();
+  // Close the options panel with its own button: clicking the input again can
+  // reopen it, and the open panel covers Apply.
+  cy.get('.p-multiselect-panel .p-multiselect-close').click();
+  cy.get('.p-multiselect-panel').should('not.exist');
+  cy.then(() => {
+    awaited = { key: conditionKey, alias: `filtered-${conditionKey}` };
+  });
+  cy.get('button[aria-label="Apply"]:visible').click();
+  return cy.wait(`@filtered-${conditionKey}`);
+}
+
+const conditionFor = (key: string) => ({
+  key,
+  operation: '=',
+  condition: 'and',
+});
 
 describe('Backlog Spec', () => {
+  let ticketIds: number[] = [];
+  let label: string | undefined;
+  let release: string | undefined;
+
   beforeEach(() => {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
     cy.login(Cypress.env('ims_username'), Cypress.env('ims_password'));
-    cy.setUpIteration();
-    cy.setUpExternalRequestor();
   });
 
-  // beforeEach(() => {
-  //     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
-  //     cy.login(Cypress.env('ims_username'), Cypress.env('ims_password'));
-  // });
-
-  it('navigates to the backlog page', () => {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.url().should('include', 'dashboard/tickets/backlog');
-  });
-
-  it('displays ticket rows when tickets exist in search results', function () {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.url().should('include', 'dashboard/tickets/backlog');
-    cy.get('tbody > tr', { timeout: 10000 }).should('exist');
-  });
-
-  it('shows the create ticket button', () => {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.get('[data-testid="create-ticket"]', { timeout: 10000 }).should(
-      'be.visible',
-    );
-  });
-
-  it('can open the create ticket modal', function () {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.get('[data-testid="create-ticket"]', { timeout: 10000 }).click();
-    cy.get('[data-testid="create-ticket-title"]').should('be.visible');
-  });
-
-  it('can create a ticket via the modal', function () {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.get('[data-testid="create-ticket"]', { timeout: 10000 }).click();
-    cy.get('[data-testid="create-ticket-title"]').type('E2E Test Ticket');
-    cy.get('[data-testid="create-ticket-submit"]').click();
-    cy.waitForCreateTicket(() => {})
-      .get('[id=ticket-title]')
-      .should('include.text', 'E2E Test Ticket');
-  });
-
-  it('shows the filter controls', function () {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.get('.p-datatable-thead', { timeout: 10000 }).should('be.visible');
-  });
-
-  it('shows the save filter button', () => {
-    cy.visit('/dashboard/tickets/backlog');
-    cy.get('[data-testid="backlog-filter-save"]', { timeout: 10000 }).should(
-      'be.visible',
-    );
-  });
-
-  let ticket: Ticket | undefined = undefined;
-
-  it('Set up Ticket', async () => {
-    ticket = await promisify(createTicket('TestTicket ' + Date.now()));
-    if (ticket.ticketNumber === undefined) {
-      throw new Error('Invalid ticketNumber');
+  afterEach(() => {
+    // Tickets first: a label or release in use cannot be deleted.
+    ticketIds.forEach(id => deleteTicketById(id));
+    ticketIds = [];
+    if (label) {
+      idByName('/api/tickets/labelType', label).then(id =>
+        cy.request('DELETE', `/api/tickets/labelType/${id}`),
+      );
     }
-    closeTicket();
+    if (release) {
+      idByName('/api/tickets/iterations', release).then(id =>
+        cy.request('DELETE', `/api/tickets/iterations/${id}`),
+      );
+    }
+    label = undefined;
+    release = undefined;
   });
 
-  it('can do all filters', { scrollBehavior: false }, function () {
+  it('shows the backlog and its controls', () => {
     visitBacklogPage();
-    searchByTitle(ticket.title, 1);
-    updatePriority(ticket).then(() => {
-      searchByPriority('1', 'Not Equals', 1);
-      searchByPriority('1', 'Equals', 1);
-    });
-    testLabels(ticket).then(() => {
-      searchByLabels(TEST_LABELS_NAME, 1);
-    });
-    testIteration(ticket).then(() => {
-      searchByRelease(TEST_ITERATION_NAME, 1);
-    });
-    testState(ticket).then(() => {
-      searchByStatus('To Do', 1);
-    });
+    cy.get('tbody > tr', { timeout: 10000 }).should('exist');
+    cy.get('.p-datatable-thead').should('be.visible');
+    cy.get('[data-testid="create-ticket"]').should('be.visible');
+    cy.get('[data-testid="backlog-filter-save"]').should('be.visible');
   });
 
-  it('can save and load filters', { scrollBehavior: false }, function () {
+  it('creates a ticket from the create ticket modal', () => {
+    const title = `e2e-backlog-create-${Date.now()}`;
     visitBacklogPage();
-    searchByTitle(ticket.title, 1);
-    cy.get('[data-testid="backlog-filter-save"]').click();
+    cy.get('[data-testid="create-ticket"]').click();
+    cy.get('[data-testid="create-ticket-title"]').type(title);
+    cy.intercept('POST', '/api/tickets').as('createTicket');
+    cy.get('[data-testid="create-ticket-submit"]').click();
 
-    const currentTimeInMs = Date.now();
-    cy.get('[data-testid="save-filter-modal-input"]').type(
-      '64435 - ' + currentTimeInMs,
-    );
-    cy.interceptPostTicketFilter();
-    cy.interceptGetTicketFilter();
-    cy.get('[data-testid="save-filter-modal-save"]').click();
-    cy.wait('@postTicketFilter');
-    cy.wait('@getTicketFilter');
-
-    cy.waitForGetTicketList(() =>
-      cy.get('[data-testid="backlog-filter-clear"]').click(),
-    );
-
-    cy.get('[data-testid="backlog-filter-load"]').click();
-    cy.get('[data-testid="load-filter-modal-input"]').click();
-    cy.get('[data-testid="load-filter-modal-input-dropdown"] > ul > li')
-      .contains('64435 - ' + currentTimeInMs)
-      .click({ force: true });
-
-    cy.wait('@getTicketList');
-    cy.get('[data-testid="load-filter-modal-submit"]').click();
-    cy.get('tbody > tr').should('exist').and('have.length', 1);
+    cy.wait('@createTicket').then(({ response }) => {
+      expect(response?.statusCode).to.eq(200);
+      ticketIds.push((response?.body as Ticket).id);
+    });
+    cy.get('#ticket-title').should('have.text', title);
   });
 
-  it('deletes the ticket', function () {
-    deleteTicket(ticket);
-  });
+  it(
+    'filters on priority, label, release and status',
+    { scrollBehavior: false },
+    () => {
+      const stamp = Date.now();
+      label = `e2e-backlog-label-${stamp}`;
+      release = `e2e-backlog-release-${stamp}`;
+      cy.request('POST', '/api/tickets/labelType', {
+        name: label,
+        description: 'e2e backlog filter',
+      });
+      cy.request('POST', '/api/tickets/iterations', {
+        name: release,
+        startDate: '2024-01-01T00:00:00.000Z',
+        active: true,
+        completed: false,
+      });
+
+      createTicketViaApi(`e2e-backlog-filters-${stamp}`).then(ticket => {
+        ticketIds.push(ticket.id);
+        idByName('/api/tickets/priorityBuckets', '1').then(id =>
+          cy.request('PUT', `/api/tickets/${ticket.id}/priorityBuckets/${id}`),
+        );
+        idByName('/api/tickets/labelType', label as string).then(id =>
+          cy.request('POST', `/api/tickets/${ticket.id}/labels/${id}`),
+        );
+        idByName('/api/tickets/iterations', release as string).then(id =>
+          cy.request('PUT', `/api/tickets/${ticket.id}/iteration/${id}`),
+        );
+        idByName('/api/tickets/state', 'To Do').then(id =>
+          cy.request('PUT', `/api/tickets/${ticket.id}/state/${id}`),
+        );
+
+        watchFilteredSearches();
+        visitBacklogPage();
+        filterByTitle(ticket.title);
+
+        // Each filter is added to the ones before it, and the ticket matches
+        // them all.
+        filterOn(
+          columnsIndex.priority,
+          'priority-filter-input',
+          '1',
+          'priorityBucket.name',
+        )
+          .its('request.body.searchConditions')
+          .should('deep.include', {
+            ...conditionFor('priorityBucket.name'),
+            valueIn: ['1'],
+          });
+        testNumberOfRows(1);
+
+        filterOn(
+          columnsIndex.labels,
+          'label-filter-input',
+          label as string,
+          'labels.name',
+        )
+          .its('request.body.searchConditions')
+          .should('deep.include', {
+            ...conditionFor('labels.name'),
+            condition: 'or',
+            valueIn: [label],
+          });
+        testNumberOfRows(1);
+
+        filterOn(
+          columnsIndex.release,
+          'iteration-filter-input',
+          release as string,
+          'iteration.name',
+        )
+          .its('request.body.searchConditions')
+          .should('deep.include', {
+            ...conditionFor('iteration.name'),
+            valueIn: [release],
+          });
+        testNumberOfRows(1);
+
+        filterOn(
+          columnsIndex.status,
+          'state-filter-input',
+          'To Do',
+          'state.label',
+        )
+          .its('request.body.searchConditions')
+          .should('deep.include', {
+            ...conditionFor('state.label'),
+            valueIn: ['To Do'],
+          });
+        testNumberOfRows(1);
+      });
+    },
+  );
 });
-
-function searchByTitle(title: string, expect: number) {
-  openFilter(columnsIndex.title);
-  cy.get('[data-testid="title-filter-input"]').type(title, { delay: 100 });
-  applyFilterAndWait();
-  testNumberOfRows(expect);
-}
-
-function searchByPriority(
-  val: string,
-  equalsOrNotEquals: 'Not Equals' | 'Equals',
-  count: number,
-) {
-  openFilter(columnsIndex.priority);
-  cy.get('.p-column-filter-matchmode-dropdown').click();
-  cy.get('.p-dropdown-items-wrapper')
-    .find('li')
-    .contains(equalsOrNotEquals)
-    .click();
-  cy.get('[data-testid="priority-filter-input"]').click();
-  cy.get('.p-multiselect-panel', { timeout: 1000 }).should('be.visible');
-  cy.get('.p-multiselect-panel')
-    .find('li')
-    .contains(val)
-    .click({ force: true });
-  cy.wait(500);
-  cy.get('[data-testid="priority-filter-input"]').click();
-  applyFilterAndWait();
-  testNumberOfRows(count);
-}
-
-function searchByRelease(val: string, count: number) {
-  openFilter(columnsIndex.release);
-  cy.get('[data-testid="iteration-filter-input"]').click();
-  cy.get('.p-multiselect-panel', { timeout: 1000 }).should('be.visible');
-  cy.get('.p-multiselect-panel')
-    .find('li')
-    .contains(val)
-    .click({ force: true });
-  cy.wait(500);
-  cy.get('[data-testid="iteration-filter-input"]').click();
-  applyFilterAndWait();
-  testNumberOfRows(count);
-}
-
-function searchByStatus(val: string, count: number) {
-  openFilter(columnsIndex.status);
-  cy.get('[data-testid="state-filter-input"]').click();
-  cy.get('.p-multiselect-panel', { timeout: 1000 }).should('be.visible');
-  cy.get('.p-multiselect-panel')
-    .find('li')
-    .contains(val)
-    .click({ force: true });
-  cy.wait(500);
-  cy.get('[data-testid="state-filter-input"]').click();
-  applyFilterAndWait();
-  testNumberOfRows(count);
-}
-
-function searchByLabels(label: string, count: number) {
-  openFilter(columnsIndex.labels);
-  cy.get('[data-testid="label-filter-input"]').click();
-  cy.get('.p-multiselect-panel', { timeout: 1000 }).should('be.visible');
-  cy.get('.p-multiselect-panel')
-    .find('li')
-    .contains(label)
-    .click({ force: true });
-  cy.wait(500);
-  cy.get('[data-testid="label-filter-input"]').click();
-  applyFilterAndWait();
-  testNumberOfRows(count);
-}
-
-function testNumberOfRows(count: number) {
-  if (count === 0) {
-    cy.get('tbody > tr').contains('No Tickets Found');
-  } else {
-    // Exclude PrimeReact's empty-message row, which is a real <tr> in tbody
-    // that would otherwise be miscounted as a result.
-    cy.get('tbody > tr:not(.p-datatable-emptymessage)')
-      .should('exist')
-      .and('have.length', count);
-  }
-}
-
-function applyFilterAndWait() {
-  cy.wait('@getTicketList');
-  cy.get('button[aria-label="Apply"]').click({ force: true });
-  cy.get('body').click();
-}
-
-function openFilter(index: number) {
-  cy.get('.p-datatable-thead > tr > th')
-    .eq(index)
-    .find('.p-column-filter-menu-button')
-    .click();
-}

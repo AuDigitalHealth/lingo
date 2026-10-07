@@ -232,6 +232,7 @@ function TickFlickMembersList({
           }
           disabled={login !== task?.assignee.username}
           label="Retire"
+          data-testid={`tnf-retire-${params.row.conceptId}`}
           onClick={() => setRetireConcepts([params.row])}
         />,
       ],

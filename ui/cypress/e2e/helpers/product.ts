@@ -196,6 +196,8 @@ export function searchAndLoadProduct(
     cy.waitForBulkPackLoad(branch);
   } else if (isBulkBrand(productType)) {
     cy.waitForBulkBrandLoad(branch);
+  } else if (isEditTerms(productType)) {
+    cy.waitForProductLoad(branch);
   }
 
   cy.get('li[data-option-index="0"]').click();
@@ -208,11 +210,20 @@ export function searchAndLoadProduct(
     cy.wait('@getBulkPackLoad', { responseTimeout: timeout }); //handling response timeout more than default 30s
   } else if (isBulkBrand(productType)) {
     cy.wait('@getBulkBrandLoad', { responseTimeout: timeout }); //handling response timeout more than default 30s
+  } else if (isEditTerms(productType)) {
+    cy.wait('@getProductLoad', { responseTimeout: timeout });
   }
 
   cy.url().should('include', 'product');
   // cy.get('#product-view').should('be.visible');
-  cy.get("[data-testid='product-creation-grid']").should('be.visible');
+  // Edit Terms shows the product model (product-edit-grid) rather than the
+  // authoring form.
+  cy.get(
+    isEditTerms(productType)
+      ? "[data-testid='product-edit-grid']"
+      : "[data-testid='product-creation-grid']",
+    { timeout },
+  ).should('be.visible');
 }
 export function previewProduct(
   branch: string,
@@ -759,6 +770,10 @@ export function isBulkPack(productType: ActionType) {
 }
 export function isBulkBrand(productType: ActionType) {
   return productType === ActionType.newBrand;
+}
+
+export function isEditTerms(productType: ActionType) {
+  return productType === ActionType.editProduct;
 }
 
 export function isBulkProduct(productType: ActionType) {

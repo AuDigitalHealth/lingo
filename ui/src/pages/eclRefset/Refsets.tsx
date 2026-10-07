@@ -32,7 +32,11 @@ function Refsets() {
       <TabContext value={tab}>
         <TabList onChange={(_, value) => setTab(value as RefsetType)}>
           <Tab label="Query-Based" value="query" />
-          <Tab label="Tick and Flick" value="tickflick" />
+          <Tab
+            label="Tick and Flick"
+            value="tickflick"
+            data-testid="tick-flick-tab"
+          />
         </TabList>
         <TabPanel value="query">
           <Box>

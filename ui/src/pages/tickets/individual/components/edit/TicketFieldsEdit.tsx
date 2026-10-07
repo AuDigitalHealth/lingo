@@ -97,7 +97,11 @@ export default function TicketFieldsEdit({
                 }
               }}
               slotProps={{
-                textField: { size: 'small' },
+                textField: {
+                  size: 'small',
+                  // @ts-expect-error data-* attributes pass through to the root
+                  'data-testid': 'ticket-due-date-input',
+                },
                 field: { clearable: true },
               }}
               disabled={!canEdit}

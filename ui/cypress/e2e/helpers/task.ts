@@ -22,21 +22,6 @@ import {
   BranchDetails,
 } from '../../../src/types/Project';
 
-export function createNewTaskIfNotExists() {
-  // eslint-disable-next-line @typescript-eslint/restrict-plus-operands
-  const url = Cypress.env('apUrl') + '/authoring-services/projects/my-tasks';
-  cy.request(url).as('myTasks');
-
-  const chainable = cy.request(url).then(response => {
-    const tasks = response.body as Task[];
-    if (tasks.length > 0) {
-      return tasks[0].key;
-    } else {
-      createTask('Test task cypress', 'test task cypress').then(task => task);
-    }
-  });
-  return chainable;
-}
 export function createBranchIfNotExists(branchRequest: BranchCreationRequest) {
   const url = `${Cypress.env('snowStormUrl')}/branches/${branchRequest.parent}/${branchRequest.name}`;
 
@@ -113,7 +98,7 @@ export function deleteTask(taskKey: string): Cypress.Chainable<string> {
     });
   return chainable;
 }
-export function setupTask(timeout: number) {
+export function setupTask(timeout: number, title = 'test-ticket') {
   const projectKey = Cypress.env('apProjectKey');
 
   return cy.visit('/dashboard/tasks').then(() => {
@@ -126,7 +111,7 @@ export function setupTask(timeout: number) {
     cy.get("[data-testid='create-task']", { timeout: 30000 }).click();
     cy.get("[data-testid='task-create-title']", { timeout: 30000 })
       .click()
-      .type('test-ticket');
+      .type(title);
     cy.get('[data-testid="task-create-project"]').click();
     cy.get(`[data-testid='project-option-${projectKey}']`).click();
 

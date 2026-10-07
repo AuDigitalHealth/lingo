@@ -101,6 +101,10 @@ export default function ExternalRequestorSelect({
             <LocalizationProvider dateAdapter={AdapterDayjs}>
               <Stack direction="row" gap={1} alignItems="center">
                 <Select
+                  id="ticket-er-add-select"
+                  MenuProps={{
+                    PaperProps: { id: 'ticket-er-add-select-container' },
+                  }}
                   value={selectedId}
                   onChange={(e: SelectChangeEvent) =>
                     setSelectedId(e.target.value)
@@ -136,7 +140,12 @@ export default function ExternalRequestorSelect({
                   value={selectedDate}
                   onChange={setSelectedDate}
                   slotProps={{
-                    textField: { size: 'small', sx: { width: 160 } },
+                    textField: {
+                      size: 'small',
+                      sx: { width: 160 },
+                      // @ts-expect-error data-* attributes pass through to the root
+                      'data-testid': 'ticket-er-date-input',
+                    },
                     field: { clearable: true },
                   }}
                   disabled={isPending}
@@ -147,6 +156,7 @@ export default function ExternalRequestorSelect({
                   onClick={handleAdd}
                   disabled={!selectedId || isPending}
                   startIcon={<AddIcon />}
+                  data-testid="ticket-er-add"
                 >
                   Add
                 </Button>

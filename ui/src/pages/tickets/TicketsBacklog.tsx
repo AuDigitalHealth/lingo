@@ -507,7 +507,7 @@ function TicketTableHeader({
             />
           </span>
           <Button
-            data-testid="backlog-bulk-add-external-requester"
+            data-testid="backlog-refresh"
             type="button"
             icon="pi pi-refresh"
             disabled={false}

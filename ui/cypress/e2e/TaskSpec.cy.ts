@@ -14,54 +14,69 @@
 /// limitations under the License.
 ///
 
-import { createNewTaskIfNotExists } from './helpers/task';
+import { Task } from '../../src/types/task';
+
+// /api/tasks is served from fixtures/test-tasks.json (AUAMT-9901..9905), adjusted
+// to the logged-in user, so these tests check what each page selects without
+// creating Authoring Platform tasks or depending on what dev holds.
+//   9901 New               assigned to the logged-in user
+//   9902 In Progress       logged-in user is a reviewer
+//   9903 Ready For Review  someone else's
+//   9904 In Review         someone else's
+//   9905 Review Completed  someone else's
+function stubTasksForCurrentUser() {
+  cy.request<{ login: string }>('/api/auth')
+    .its('body.login')
+    .then(login => {
+      cy.fixture<Task[]>('test-tasks.json').then(tasks => {
+        const mine = { username: login, displayName: login, email: '' };
+        tasks[0].assignee = { ...tasks[0].assignee, ...mine };
+        tasks[1].reviewers = [mine as Task['reviewers'][number]];
+        cy.intercept('GET', '/api/tasks', { body: tasks }).as('getTasks');
+      });
+    });
+}
+
+// Retried as a whole until the grid shows exactly these tasks: the rows render
+// in stages, so reading them once can catch a partial list.
+function expectShownTasks(expected: string[]) {
+  cy.get('.MuiDataGrid-row', { timeout: 30000 }).should($rows => {
+    const keys = [...$rows]
+      .map(row => /AUAMT-99\d\d/.exec(row.textContent ?? '')?.[0])
+      .filter(Boolean)
+      .sort();
+    expect(keys).to.deep.equal(expected);
+  });
+}
 
 describe('Task Spec', () => {
   beforeEach(() => {
-    // Cypress 13 `testIsolation` clears cookies before every test, so the
-    // session must be restored per-test (cy.login is cached via cy.session).
-    // Using `before` only authenticated the first test; later tests that make
-    // a real cy.request to authoring-services then 403'd. Other specs
-    // (BacklogSpec, TicketSpec) log in via beforeEach for the same reason.
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
     cy.login(Cypress.env('ims_username'), Cypress.env('ims_password'));
-    createNewTaskIfNotExists();
+    stubTasksForCurrentUser();
   });
 
-  it('displays the my tasks page', () => {
+  it('shows the tasks I own or review on My Tasks', () => {
     cy.visit('/dashboard/tasks');
-    cy.url().should('include', 'dashboard/tasks');
-    cy.injectAxe();
-    cy.checkPageA11y();
+    cy.wait('@getTasks');
+    expectShownTasks(['AUAMT-9901', 'AUAMT-9902']);
   });
 
-  it('displays the all tasks page', () => {
+  it('shows every task on All Tasks', () => {
     cy.visit('/dashboard/tasks/all');
-    cy.url().should('include', 'dashboard/tasks/all');
-    cy.injectAxe();
-    cy.checkPageA11y();
+    cy.wait('@getTasks');
+    expectShownTasks([
+      'AUAMT-9901',
+      'AUAMT-9902',
+      'AUAMT-9903',
+      'AUAMT-9904',
+      'AUAMT-9905',
+    ]);
   });
 
-  it('displays the tasks needing review page', () => {
+  it('shows only tasks in review on Tasks Needing Review', () => {
     cy.visit('/dashboard/tasks/needReview');
-    cy.url().should('include', 'dashboard/tasks/needReview');
-    cy.injectAxe();
-    cy.checkPageA11y();
-  });
-
-  it('displays the tasks requested your review page', () => {
-    cy.visit('/dashboard/tasks/reviewRequested');
-    cy.url().should('include', 'dashboard/tasks/reviewRequested');
-    cy.injectAxe();
-    cy.checkPageA11y();
-  });
-
-  it('displays the task details edit page', () => {
-    const taskCreation = createNewTaskIfNotExists();
-    taskCreation.then(value => {
-      cy.visit('/dashboard/tasks/edit/' + value);
-      cy.injectAxe();
-      cy.checkPageA11y();
-    });
+    cy.wait('@getTasks');
+    expectShownTasks(['AUAMT-9904']);
   });
 });

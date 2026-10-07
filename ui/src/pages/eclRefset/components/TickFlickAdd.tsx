@@ -59,6 +59,7 @@ export default function TickFlickAdd({
         sx={{ marginLeft: 'auto' }}
         disabled={login !== task?.assignee.username}
         onClick={() => setAddModalOpen(true)}
+        data-testid="tnf-add-btn"
       >
         Add
       </Button>

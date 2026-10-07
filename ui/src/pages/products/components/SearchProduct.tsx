@@ -667,7 +667,10 @@ export default function SearchProduct({
                 >
                   New Brands
                 </ToggleButton>
-                <ToggleButton value={ActionType.editProduct}>
+                <ToggleButton
+                  value={ActionType.editProduct}
+                  data-testid={'edit-terms-toggle'}
+                >
                   Edit Terms
                 </ToggleButton>
               </ToggleButtonGroup>

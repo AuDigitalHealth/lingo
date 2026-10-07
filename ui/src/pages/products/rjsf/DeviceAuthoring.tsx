@@ -264,7 +264,11 @@ function DeviceAuthoring({
       ticket,
       toggleModalOpen: handleToggleCreateModal,
       task,
-      isProductUpdate,
+      // Derived from the mode, not read from the store: the preview button sets
+      // isProductUpdate in its onClick, and this submit handler runs in the
+      // same click with the value from the previous render, so the first
+      // preview after turning on Update Mode was calculated as a new product.
+      isProductUpdate: mode === 'update',
       selectedProduct,
       setProductPreviewDetails,
       setProductSaveDetails,
@@ -536,6 +540,7 @@ function DeviceAuthoring({
                         }
                         color="primary"
                         disabled={!selectedProduct && !originalConceptId}
+                        data-testid="update-mode-switch"
                       />
                     }
                     label="Update Mode"

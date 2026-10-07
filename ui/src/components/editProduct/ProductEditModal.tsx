@@ -941,6 +941,7 @@ function ActionButton({
           variant="contained"
           type="button"
           color="error"
+          data-testid={'edit-product-cancel-btn'}
           onClick={() => {
             resetAndClose();
           }}
@@ -1401,6 +1402,7 @@ const DescriptionTextInput = ({
     <>
       <TextField
         {...field}
+        data-testid={`description-term-${index}`}
         label={`${label}`}
         fullWidth
         margin="dense"

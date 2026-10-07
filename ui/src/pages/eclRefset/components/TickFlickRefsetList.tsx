@@ -231,7 +231,14 @@ function TickFlickRefsitListGrid({
       sortable: true,
       renderCell: (
         params: GridRenderCellParams<GridValidRowModel, string>,
-      ): ReactNode => <Link to={`tnf/${params.value}`}>{params.value}</Link>,
+      ): ReactNode => (
+        <Link
+          to={`tnf/${params.value}`}
+          data-testid={`tnf-refset-link-${params.value}`}
+        >
+          {params.value}
+        </Link>
+      ),
     },
     {
       field: 'fsn',

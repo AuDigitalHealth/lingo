@@ -1,0 +1,222 @@
+# One Azure Pipelines job that runs Cypress e2e specs against a DEPLOYED Snomio environment
+# (see ui/cypress/TESTING.md). Used by azure-pipelines-e2e.yml (on demand) and by the UAT
+# post-deploy pipeline in aehrc/ncts-argo (pipelines/snomio-uat-e2e.yml), which runs it once the
+# image on UAT changes.
+#
+# The calling pipeline must supply the IMS account the tests log in with as the variables
+# `imsUsername` and `imsPassword` (secret), for example from a variable group.
+
+parameters:
+  - name: name
+    type: string
+    default: e2e_tests
+  - name: displayName
+    type: string
+    default: Run Cypress e2e tests against deployed environment
+  - name: dependsOn
+    type: object
+    default: []
+  - name: condition
+    type: string
+    default: succeeded()
+  - name: pool
+    type: object
+    default:
+      name: highmemory-pool
+  - name: timeoutInMinutes
+    type: number
+    default: 90
+  # Repository resource holding the snomio code: `self` when the calling pipeline is snomio's
+  # own, otherwise the alias the caller declared under resources.repositories.
+  - name: repository
+    type: string
+    default: self
+  # Optional commit to run the tests from, so they match the build that is deployed (the
+  # deployed build's data-testids). May be a runtime expression such as
+  # $[ dependencies.x.outputs['y.z'] ] mapped to a job variable by the caller. Empty means the
+  # commit the repository resource was checked out at.
+  - name: commit
+    type: string
+    default: ''
+  # Environment under test. Empty values fall back to the dev environment.
+  - name: baseUrl
+    type: string
+    default: ''
+  - name: imsUrl
+    type: string
+    default: ''
+  - name: apUrl
+    type: string
+    default: ''
+  - name: snowstormUrl
+    type: string
+    default: ''
+  - name: apProjectKey
+    type: string
+    default: ''
+  - name: apDefaultBranch
+    type: string
+    default: ''
+  # Spec glob passed to --spec. Empty runs the default set (every spec except
+  # ProductCreation and the regression specs, see cypress.config.ts).
+  - name: specs
+    type: string
+    default: ''
+  # Include cypress/e2e/regression (the regression testing guideline specs).
+  - name: runRegression
+    type: boolean
+    default: false
+  - name: testRunTitle
+    type: string
+    default: Cypress e2e
+  - name: variables
+    type: object
+    default: {}
+
+jobs:
+  - job: ${{ parameters.name }}
+    displayName: ${{ parameters.displayName }}
+    dependsOn: ${{ parameters.dependsOn }}
+    condition: ${{ parameters.condition }}
+    timeoutInMinutes: ${{ parameters.timeoutInMinutes }}
+    pool: ${{ parameters.pool }}
+    variables:
+      ${{ insert }}: ${{ parameters.variables }}
+      snomioDir: $(Agent.BuildDirectory)/snomio
+      pnpmStore: $(Pipeline.Workspace)/.pnpm-store
+      cypressCache: $(Pipeline.Workspace)/.cypress-cache
+    steps:
+      - checkout: ${{ parameters.repository }}
+        path: snomio
+        fetchDepth: 1
+        persistCredentials: true
+
+      - script: |
+          set -euo pipefail
+          cd "$(snomioDir)"
+          if [[ -z "${SNOMIO_COMMIT:-}" ]]; then
+            echo "Testing the checked-out commit $(git rev-parse --short HEAD)"
+            exit 0
+          fi
+          # A pull-request build is built from GitHub's merge commit, which is reachable only
+          # from refs/pull/<n>/merge; fetching it by id works while that ref still points at it.
+          if git fetch --depth 1 origin "$SNOMIO_COMMIT"; then
+            git checkout --force FETCH_HEAD
+            echo "Testing the deployed commit $SNOMIO_COMMIT"
+          else
+            echo "##vso[task.logissue type=warning]Could not fetch the deployed commit $SNOMIO_COMMIT; testing $(git rev-parse --short HEAD) instead, whose specs may not match the deployed UI."
+          fi
+        displayName: Check out the commit under test
+        env:
+          SNOMIO_COMMIT: ${{ parameters.commit }}
+
+      - task: UseNode@1
+        inputs:
+          version: '20.x'
+        displayName: 'Install Node.js 20'
+
+      - task: Cache@2
+        displayName: Cache pnpm store
+        inputs:
+          key: 'pnpm | "$(Agent.OS)" | $(snomioDir)/ui/pnpm-lock.yaml'
+          restoreKeys: |
+            pnpm | "$(Agent.OS)"
+          path: $(pnpmStore)
+
+      - task: Cache@2
+        displayName: Cache Cypress binary
+        inputs:
+          key: 'cypress | "$(Agent.OS)" | $(snomioDir)/ui/pnpm-lock.yaml'
+          restoreKeys: |
+            cypress | "$(Agent.OS)"
+          path: $(cypressCache)
+
+      - script: |
+          set -euo pipefail
+          corepack enable
+          mkdir -p ~/.config/pnpm
+          echo "store-dir=$(pnpmStore)" > ~/.config/pnpm/rc
+          cd "$(snomioDir)/ui"
+          pnpm install --frozen-lockfile
+        displayName: 'Install UI dependencies (pnpm)'
+        env:
+          # Let corepack fetch the pnpm version pinned in ui/package.json
+          # without an interactive prompt.
+          COREPACK_ENABLE_DOWNLOAD_PROMPT: '0'
+          CYPRESS_CACHE_FOLDER: $(cypressCache)
+
+      - script: |
+          set -euo pipefail
+          cd "$(snomioDir)/ui"
+
+          # cypress_*/CYPRESS_* environment variables take precedence over
+          # both cypress.env.json and the env block in cypress.config.ts —
+          # do not rely on the (stale) values in cypress.env.json.
+          # ":-" treats empty the same as unset, so unset parameters fall back to dev.
+          export CYPRESS_BASE_URL="${E2E_BASE_URL:-https://dev-snomio.ihtsdotools.org}"
+          export cypress_frontend_url="$CYPRESS_BASE_URL"
+          export cypress_ims_url="${E2E_IMS_URL:-https://dev-ims.ihtsdotools.org}"
+          export cypress_apUrl="${E2E_AP_URL:-https://dev-snowstorm.ihtsdotools.org}"
+          export cypress_snowStormUrl="${E2E_SNOWSTORM_URL:-https://dev-snowstorm.ihtsdotools.org/snowstorm/snomed-ct}"
+          export cypress_apProjectKey="${E2E_AP_PROJECT_KEY:-AUAMT}"
+          export cypress_apDefaultBranch="${E2E_AP_DEFAULT_BRANCH:-MAIN/SNOMEDCT-AU/AUAMT}"
+          export cypress_ims_username="$IMS_USERNAME"
+          export cypress_ims_password="$IMS_PASSWORD"
+          if [[ "$E2E_RUN_REGRESSION" == "True" ]]; then
+            export CYPRESS_RUN_REGRESSION=true
+          fi
+
+          echo "Running e2e tests against $CYPRESS_BASE_URL"
+
+          spec_args=()
+          if [[ -n "${E2E_SPECS:-}" ]]; then
+            spec_args=(--spec "$E2E_SPECS")
+          fi
+
+          # ${spec_args[@]+...} keeps "set -u" happy when the array is empty
+          # on bash < 4.4 (possible on self-hosted agents).
+          npx cypress run --browser electron --headless \
+            --reporter junit \
+            --reporter-options "mochaFile=cypress/results/results-[hash].xml,toConsole=false" \
+            ${spec_args[@]+"${spec_args[@]}"}
+        displayName: 'Run Cypress e2e tests'
+        env:
+          CYPRESS_CACHE_FOLDER: $(cypressCache)
+          E2E_BASE_URL: ${{ parameters.baseUrl }}
+          E2E_IMS_URL: ${{ parameters.imsUrl }}
+          E2E_AP_URL: ${{ parameters.apUrl }}
+          E2E_SNOWSTORM_URL: ${{ parameters.snowstormUrl }}
+          E2E_AP_PROJECT_KEY: ${{ parameters.apProjectKey }}
+          E2E_AP_DEFAULT_BRANCH: ${{ parameters.apDefaultBranch }}
+          E2E_SPECS: ${{ parameters.specs }}
+          E2E_RUN_REGRESSION: ${{ parameters.runRegression }}
+          # Secret variables are not exported to scripts automatically —
+          # map them in explicitly.
+          IMS_USERNAME: $(imsUsername)
+          IMS_PASSWORD: $(imsPassword)
+
+      - task: PublishTestResults@2
+        condition: succeededOrFailed()
+        displayName: 'Publish test results'
+        inputs:
+          testResultsFormat: 'JUnit'
+          testResultsFiles: '$(snomioDir)/ui/cypress/results/*.xml'
+          testRunTitle: ${{ parameters.testRunTitle }}
+
+      - task: PublishPipelineArtifact@1
+        condition: failed()
+        continueOnError: true
+        displayName: 'Publish Cypress screenshots'
+        inputs:
+          targetPath: $(snomioDir)/ui/cypress/screenshots
+          artifact: cypress-screenshots-${{ parameters.name }}
+          publishLocation: pipeline
+
+      - task: PublishPipelineArtifact@1
+        condition: failed()
+        continueOnError: true
+        displayName: 'Publish Cypress videos'
+        inputs:
+          targetPath: $(snomioDir)/ui/cypress/videos
+          artifact: cypress-videos-${{ parameters.name }}
+          publishLocation: pipeline

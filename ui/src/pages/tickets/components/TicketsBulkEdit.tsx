@@ -383,6 +383,7 @@ export default function TicketsBulkEdit({
               }
               type="submit"
               label="Update"
+              data-testid="bulk-edit-submit"
             />
           </div>
         </Stack>
