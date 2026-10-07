@@ -110,12 +110,51 @@ jobs:
         env:
           SNOMIO_COMMIT: ${{ parameters.commit }}
 
+      # Skip, rather than fail, when the commit under test cannot run these specs:
+      # - It predates this template, so it carries the older e2e suite. That suite includes
+      #   ProductCreation by default and leaves Authoring Platform tasks and fixed-name settings
+      #   behind, so it must not be pointed at a shared environment such as UAT.
+      # - It has no spec files matching `specs`, for example a regression spec added after it.
+      - script: |
+          set -euo pipefail
+          cd "$(snomioDir)"
+          commit="$(git rev-parse --short HEAD)"
+          skip() {
+            echo "##vso[task.logissue type=warning]Skipping the Cypress run: $1"
+            echo "##vso[task.setvariable variable=e2eSkip]true"
+            exit 0
+          }
+          if [[ ! -f pipelines/templates/cypress-e2e-job.yml ]]; then
+            skip "commit $commit predates the self-cleaning e2e suite, so its specs must not run against a deployed environment."
+          fi
+          if [[ -n "${E2E_SPECS:-}" ]]; then
+            # globstar needs bash 4+; without it a `**` pattern only matches one directory level.
+            shopt -s globstar 2>/dev/null || true
+            shopt -s nullglob
+            # A pattern without wildcards is not expanded, so count only paths that exist.
+            found=0
+            for match in ui/$E2E_SPECS; do
+              [[ -e "$match" ]] && found=$((found + 1))
+            done
+            if (( found == 0 )); then
+              skip "commit $commit has no specs matching $E2E_SPECS."
+            fi
+          fi
+          echo "Commit $commit can run these specs."
+        displayName: Check the commit can run these specs
+        env:
+          E2E_SPECS: ${{ parameters.specs }}
+
+      # Node 22, as the Maven build uses (ui/pom.xml nodeVersion): the pnpm version pinned in
+      # ui/package.json needs Node 22.13 or later.
       - task: UseNode@1
+        condition: and(succeeded(), ne(variables.e2eSkip, 'true'))
         inputs:
-          version: '20.x'
-        displayName: 'Install Node.js 20'
+          version: '22.x'
+        displayName: 'Install Node.js 22'
 
       - task: Cache@2
+        condition: and(succeeded(), ne(variables.e2eSkip, 'true'))
         displayName: Cache pnpm store
         inputs:
           key: 'pnpm | "$(Agent.OS)" | $(snomioDir)/ui/pnpm-lock.yaml'
@@ -124,6 +163,7 @@ jobs:
           path: $(pnpmStore)
 
       - task: Cache@2
+        condition: and(succeeded(), ne(variables.e2eSkip, 'true'))
         displayName: Cache Cypress binary
         inputs:
           key: 'cypress | "$(Agent.OS)" | $(snomioDir)/ui/pnpm-lock.yaml'
@@ -139,6 +179,7 @@ jobs:
           cd "$(snomioDir)/ui"
           pnpm install --frozen-lockfile
         displayName: 'Install UI dependencies (pnpm)'
+        condition: and(succeeded(), ne(variables.e2eSkip, 'true'))
         env:
           # Let corepack fetch the pnpm version pinned in ui/package.json
           # without an interactive prompt.
@@ -180,6 +221,7 @@ jobs:
             --reporter-options "mochaFile=cypress/results/results-[hash].xml,toConsole=false" \
             ${spec_args[@]+"${spec_args[@]}"}
         displayName: 'Run Cypress e2e tests'
+        condition: and(succeeded(), ne(variables.e2eSkip, 'true'))
         env:
           CYPRESS_CACHE_FOLDER: $(cypressCache)
           E2E_BASE_URL: ${{ parameters.baseUrl }}
@@ -196,7 +238,7 @@ jobs:
           IMS_PASSWORD: $(imsPassword)
 
       - task: PublishTestResults@2
-        condition: succeededOrFailed()
+        condition: and(succeededOrFailed(), ne(variables.e2eSkip, 'true'))
         displayName: 'Publish test results'
         inputs:
           testResultsFormat: 'JUnit'
@@ -204,7 +246,7 @@ jobs:
           testRunTitle: ${{ parameters.testRunTitle }}
 
       - task: PublishPipelineArtifact@1
-        condition: failed()
+        condition: and(failed(), ne(variables.e2eSkip, 'true'))
         continueOnError: true
         displayName: 'Publish Cypress screenshots'
         inputs:
@@ -213,7 +255,7 @@ jobs:
           publishLocation: pipeline
 
       - task: PublishPipelineArtifact@1
-        condition: failed()
+        condition: and(failed(), ne(variables.e2eSkip, 'true'))
         continueOnError: true
         displayName: 'Publish Cypress videos'
         inputs:
