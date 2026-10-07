@@ -375,11 +375,22 @@
          minor. -->
     <netty.version>4.2.17.Final</netty.version>
     <!-- Override Spring Boot 4.1.0's managed Jackson versions with their patch fixes for
-         CVE-2026-59889 / CVE-2026-54515 (and GHSA-mhm7-754m-9p8w). jackson-2-bom is the 2.x compat
+         CVE-2026-59889 / CVE-2026-54515 (and GHSA-mhm7-754m-9p8w), and since for
+         CVE-2026-68497, CVE-2026-89407, CVE-2026-89425, CVE-2026-91776 and CVE-2026-91777 (HIGH,
+         denial of service in jackson-core and jackson-databind). jackson-2-bom is the 2.x compat
          line, jackson-bom is Jackson 3.x (Spring Boot 4's primary). Both are patch bumps within the
          same minor. -->
-    <jackson-2-bom.version>2.21.5</jackson-2-bom.version>
-    <jackson-bom.version>3.1.5</jackson-bom.version>
+    <jackson-2-bom.version>2.21.7</jackson-2-bom.version>
+    <jackson-bom.version>3.1.7</jackson-bom.version>
+    <!-- Override Spring Boot 4.1.0's managed Spring Framework with the patch fix for
+         CVE-2026-47884 (CRITICAL): remote code execution through improper path limitation in
+         spring-webmvc's XsltView. A patch bump within the same minor. -->
+    <spring-framework.version>7.0.9</spring-framework.version>
+    <!-- Override Spring Boot 4.1.0's managed embedded Tomcat with the patch fix for
+         CVE-2026-65182, CVE-2026-65905 and CVE-2026-68525 (CRITICAL): security-constraint,
+         DIGEST and FORM authentication bypasses in tomcat-embed-core. A patch bump within the
+         same minor. -->
+    <tomcat.version>11.0.25</tomcat.version>
     <json-schema.version>4.36.0</json-schema.version>
     <lombok.version>1.18.46</lombok.version>
     <rest-assured.version>6.0.0</rest-assured.version>

@@ -9,6 +9,7 @@ import { useApplicationConfig } from '../../hooks/api/useInitializeConfig.tsx';
 import { useAuthorization } from '../../hooks/api/auth/useAuthorization.tsx';
 import useApplicationConfigStore from '../../stores/ApplicationConfigStore.ts';
 import { authenticationErrorHandler } from '../../types/ErrorHandler.ts';
+import { postLoginRoute } from '../../router/attemptedRoute.ts';
 
 function Authorisation() {
   const userStore = useUserStore();
@@ -26,12 +27,7 @@ function Authorisation() {
   }, [applicationConfig, updateApplicationConfigState]);
 
   const handleLogin = useCallback(() => {
-    // Get the attempted route from the session storage
-    const attemptedRoute =
-      sessionStorage.getItem('attemptedRoute') || '/dashboard/tasks';
-    // Redirect to the attempted route
-    navigate(attemptedRoute);
-    // Clear the session storage
+    navigate(postLoginRoute());
   }, [navigate]);
 
   useEffect(() => {

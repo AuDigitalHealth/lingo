@@ -13,6 +13,7 @@ import {
   useAuthorization,
 } from '../hooks/api/auth/useAuthorization';
 import { useQueryClient } from '@tanstack/react-query';
+import { rememberAttemptedRoute } from './attemptedRoute';
 
 interface Props {
   children?: ReactNode;
@@ -21,8 +22,13 @@ function ProtectedRoute({ children }: Props) {
   const user = useUserStore();
   const location = useLocation();
 
+  // Recorded on every render, not only when logged out. The login flow
+  // redirects to it as soon as the login check answers; when that is before
+  // the app config, this page has already rendered with the user known, and if
+  // it had not been recorded the user was sent to My Tasks instead.
+  rememberAttemptedRoute(location.pathname);
+
   if (!user.login) {
-    sessionStorage.setItem('attemptedRoute', location.pathname);
     return <Navigate to="/" replace />;
   }
 

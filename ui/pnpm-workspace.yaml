@@ -22,4 +22,9 @@ overrides:
   fast-uri: ^3.1.6
   linkify-it: ^5.0.2
   postcss: ^8.5.18
+  # CVE-2026-104847 (HIGH): XSS in paste handling; reached through the Tiptap editor.
+  # prosemirror-view 1.42 needs prosemirror-model 1.25.12; keep a single copy of the model, as
+  # ProseMirror compares node classes across packages.
+  prosemirror-model: ^1.25.12
+  prosemirror-view: ^1.42.3
   socket.io-parser: ^4.2.7

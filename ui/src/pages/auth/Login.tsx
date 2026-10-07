@@ -4,6 +4,7 @@ import { Variant } from '@mui/material/styles/createTypography';
 import useAuthStore from '../../stores/AuthStore';
 import { useNavigate } from 'react-router-dom';
 import { useEffect } from 'react';
+import { postLoginRoute } from '../../router/attemptedRoute';
 
 function Login() {
   const { applicationConfig, isProdEnvironment, getEnvironmentColor } =
@@ -20,7 +21,9 @@ function Login() {
 
   useEffect(() => {
     if (authStore.authorised) {
-      navigate('/dashboard/tasks');
+      // The same page Authorisation sends the user to, so the two cannot race
+      // to different ones.
+      navigate(postLoginRoute());
     }
     // eslint-disable-next-line
   }, [authStore.authorised]);
