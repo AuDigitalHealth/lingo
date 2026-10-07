@@ -101,6 +101,23 @@ function TasksList({
     pageSize: 10,
   });
 
+  const pageSizeOptions = useMemo(
+    () =>
+      naked
+        ? []
+        : [
+            10,
+            15,
+            20,
+            25,
+            {
+              value: 100,
+              label: (propTasks?.length ?? 0) <= 100 ? 'All' : '100',
+            },
+          ],
+    [naked, propTasks?.length],
+  );
+
   // Memoised because the DataGrid rebuilds its slots whenever these object identities change, and
   // this list re-renders on every tasks refetch (useAllTasks polls on a 60s refetchInterval). The
   // toolbar hosts the quick filter, whose typed text lives in its own local state, so churning it
@@ -582,21 +599,11 @@ function TasksList({
                   sortModel: [{ field: 'key', sort: 'desc' }],
                 },
               }}
-              pageSizeOptions={
-                !naked ? [10, 15, 20, 25, 100, { value: -1, label: 'All' }] : []
-              }
+              pageSizeOptions={pageSizeOptions}
               disableColumnFilter={naked}
               disableColumnMenu={naked}
               disableRowSelectionOnClick={naked}
               hideFooter={naked}
-              localeText={{
-                MuiTablePagination: {
-                  labelDisplayedRows: ({ from, to, count }) => {
-                    if (from > to) return `1–${count} of ${count}`;
-                    return `${from}–${to === -1 ? count : to} of ${count}`;
-                  },
-                },
-              }}
             />
           </Card>
         </Grid>
