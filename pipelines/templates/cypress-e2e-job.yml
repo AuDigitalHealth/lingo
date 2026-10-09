@@ -174,10 +174,11 @@ jobs:
       - script: |
           set -euo pipefail
           corepack enable
-          mkdir -p ~/.config/pnpm
-          echo "store-dir=$(pnpmStore)" > ~/.config/pnpm/rc
           cd "$(snomioDir)/ui"
-          pnpm install --frozen-lockfile
+          # Pass the store on the command line: pnpm 11 ignores ~/.config/pnpm/rc, so the store
+          # went to its default location and the cache step had an empty folder to save, which
+          # failed the job ("tar: Error is not recoverable").
+          pnpm install --frozen-lockfile --store-dir "$(pnpmStore)"
         displayName: 'Install UI dependencies (pnpm)'
         condition: and(succeeded(), ne(variables.e2eSkip, 'true'))
         env:

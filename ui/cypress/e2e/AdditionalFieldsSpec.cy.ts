@@ -41,33 +41,44 @@ describe('Additional Fields Spec', () => {
     ticket = undefined;
   });
 
-  it('saves a list value on selection, and picking it again removes it', () => {
+  // Uses whichever list-type additional field the environment has with values: dev has AMT
+  // Flags, but not every environment has a list field (UAT has none), so skip there.
+  it('saves a list value on selection, and picking it again removes it', function () {
     const t = ticket as Ticket;
-    cy.intercept('POST', `/api/tickets/${t.id}/additionalFieldValue/**`).as(
-      'saveValue',
-    );
-    cy.intercept('DELETE', `/api/tickets/${t.id}/additionalFieldValue/*`).as(
-      'deleteValue',
-    );
+    cy.request<{ typeName: string; values: unknown[] }[]>(
+      '/api/additionalFieldValuesForListType',
+    ).then(({ body }) => {
+      const listField = body.find(type => type.values.length > 0);
+      if (!listField) {
+        cy.log('No list-type additional field with values here; skipping.');
+        this.skip();
+        return;
+      }
+      const input = field(listField.typeName);
+      cy.intercept('POST', `/api/tickets/${t.id}/additionalFieldValue/**`).as(
+        'saveValue',
+      );
+      cy.intercept('DELETE', `/api/tickets/${t.id}/additionalFieldValue/*`).as(
+        'deleteValue',
+      );
 
-    cy.get(field('AMTFlags')).click();
-    cy.get(`${field('AMTFlags')}-container li`)
-      .first()
-      .invoke('text')
-      .then(flag => {
-        cy.get(`${field('AMTFlags')}-container li`)
-          .first()
-          .click();
-        cy.wait('@saveValue').its('response.statusCode').should('eq', 200);
-        cy.get(field('AMTFlags')).should('have.text', flag);
+      cy.get(input).click();
+      cy.get(`${input}-container li`)
+        .first()
+        .invoke('text')
+        .then(flag => {
+          cy.get(`${input}-container li`).first().click();
+          cy.wait('@saveValue').its('response.statusCode').should('eq', 200);
+          cy.get(input).should('have.text', flag);
 
-        cy.get(field('AMTFlags')).click();
-        cy.contains(`${field('AMTFlags')}-container li`, flag).click();
-        cy.wait('@deleteValue')
-          .its('response.statusCode')
-          .should('be.within', 200, 299);
-        cy.get(field('AMTFlags')).should('not.have.text', flag);
-      });
+          cy.get(input).click();
+          cy.contains(`${input}-container li`, flag).click();
+          cy.wait('@deleteValue')
+            .its('response.statusCode')
+            .should('be.within', 200, 299);
+          cy.get(input).should('not.have.text', flag);
+        });
+    });
   });
 
   it('deletes a saved value', () => {

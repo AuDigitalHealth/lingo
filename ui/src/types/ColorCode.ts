@@ -41,3 +41,11 @@ export function handleDbColors(color: ColorCode | null | undefined) {
   }
   return color;
 }
+
+// The colour name shown for a stored colour, as the settings grid displays it: a missing colour
+// is "default", and a value that matches no ColorCode is empty rather than undefined.
+export function getDisplayColorLabel(
+  value: ColorCode | null | undefined,
+): string {
+  return getColorCodeKey(handleDbColors(value)) ?? '';
+}

@@ -131,6 +131,15 @@ function deleteByNamePrefix(type: SettingType, prefix: string) {
 
 const row = (id: number) => cy.get(`.MuiDataGrid-row[data-id='${id}']`);
 
+// The grids sort by name, page 20 rows at a time and draw only the rows in view, so on an
+// environment with many settings (UAT carries production's) a new one can be pages away. Narrow
+// the grid to it with the toolbar's quick filter first.
+function showOnly(name: string) {
+  cy.get('input[placeholder="Search…"]', { timeout: 30000 })
+    .clear()
+    .type(name, { delay: 5 });
+}
+
 describe('Settings Spec', () => {
   SETTING_TYPES.forEach(type => {
     describe(type.name, () => {
@@ -162,6 +171,7 @@ describe('Settings Spec', () => {
         cy.wait('@create').then(({ response }) => {
           expect(response?.statusCode).to.eq(200);
           const id = idOf(response?.body as Named | Named[], name) as number;
+          showOnly(name);
           row(id).should('contain.text', name);
 
           cy.intercept('PUT', `${type.apiPath}/${id}`).as('update');
@@ -195,6 +205,7 @@ describe('Settings Spec', () => {
           });
 
           cy.visit(type.route);
+          showOnly(name);
           cy.intercept('DELETE', `${type.apiPath}/${id}`).as('delete');
           cy.get(
             `[data-testid='${type.testIdPrefix}-settings-row-delete-${id}']`,

@@ -17,6 +17,7 @@
 import { Ticket } from '../../src/types/tickets/ticket';
 import {
   captureSearch,
+  captureSearchWith,
   chooseFilterMatchMode,
   columnsIndex,
   deleteTicketFilterByName,
@@ -119,18 +120,17 @@ describe('Due Date Spec', () => {
       filterByTitle(ticket.title);
 
       openFilter(columnsIndex.dueDate);
-      captureSearch(() => chooseFilterMatchMode('Is Not Blank'))
-        .its('request.body.searchConditions')
-        .should('deep.include', IS_NOT_NULL);
+      captureSearchWith(
+        () => chooseFilterMatchMode('Is Not Blank'),
+        IS_NOT_NULL,
+      );
       cy.get('[data-testid="blank-date-filter-note"]').should(
         'have.text',
         'Tickets with a date',
       );
       testNumberOfRows(1);
 
-      captureSearch(() => chooseFilterMatchMode('Is Blank'))
-        .its('request.body.searchConditions')
-        .should('deep.include', IS_NULL);
+      captureSearchWith(() => chooseFilterMatchMode('Is Blank'), IS_NULL);
       cy.get('[data-testid="blank-date-filter-note"]').should(
         'have.text',
         'Tickets with no date',
@@ -159,9 +159,7 @@ describe('Due Date Spec', () => {
         cy.get('[data-testid="backlog-filter-clear"]').click();
       });
 
-      loadSavedFilter(filterName)
-        .its('request.body.searchConditions')
-        .should('deep.include', IS_NOT_NULL);
+      loadSavedFilter(filterName, IS_NOT_NULL);
       testNumberOfRows(1);
 
       openFilter(columnsIndex.dueDate);

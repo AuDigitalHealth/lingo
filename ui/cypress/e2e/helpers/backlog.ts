@@ -14,6 +14,7 @@
 /// limitations under the License.
 ///
 
+import { Interception } from 'cypress/types/net-stubbing';
 import {
   ExternalRequestor,
   Iteration,
@@ -259,6 +260,49 @@ export function captureSearch(action: () => void) {
   return cy.wait('@capturedSearch');
 }
 
+export interface SearchCondition {
+  key: string;
+  operation: string;
+  condition: string;
+  value?: string;
+}
+
+// Like captureSearch, but yields the first search that carries `condition`. On a slower
+// environment (UAT) a search from the step before can still arrive after the action, so the
+// first search seen is not necessarily the one the action caused.
+export function captureSearchWith(
+  action: () => void,
+  condition: SearchCondition,
+  attempts = 5,
+) {
+  cy.intercept('POST', '/api/tickets/search?**').as('capturedSearch');
+  action();
+  return waitForSearchWith(condition, attempts);
+}
+
+function waitForSearchWith(
+  condition: SearchCondition,
+  attempts: number,
+): Cypress.Chainable<Interception> {
+  return cy.wait('@capturedSearch').then(interception => {
+    const body = interception.request.body as {
+      searchConditions?: SearchCondition[];
+    };
+    const found = (body.searchConditions ?? []).some(c =>
+      Cypress._.isEqual(c, condition),
+    );
+    if (found) {
+      return interception;
+    }
+    if (attempts <= 1) {
+      throw new Error(
+        `No backlog search carried ${JSON.stringify(condition)}; the last sent ${JSON.stringify(body.searchConditions)}`,
+      );
+    }
+    return waitForSearchWith(condition, attempts - 1);
+  });
+}
+
 export function filterByTitle(title: string) {
   openFilter(columnsIndex.title);
   cy.get('[data-testid="title-filter-input"]').type(title, { delay: 50 });
@@ -294,13 +338,16 @@ export function saveFilterAsNew(name: string) {
   return cy.wait('@postTicketFilter');
 }
 
-export function loadSavedFilter(name: string) {
+// Loads a saved filter and yields the search it triggers: the first one, or, given `expected`,
+// the first that carries that condition (see captureSearchWith).
+export function loadSavedFilter(name: string, expected?: SearchCondition) {
   cy.get('[data-testid="backlog-filter-load"]').click();
   cy.get('[data-testid="load-filter-modal-input"]').click();
   cy.get('[data-testid="load-filter-modal-input-dropdown"] li')
     .contains(name)
     .click();
-  return captureSearch(() => {
+  const submit = () => {
     cy.get('[data-testid="load-filter-modal-submit"]').click();
-  });
+  };
+  return expected ? captureSearchWith(submit, expected) : captureSearch(submit);
 }

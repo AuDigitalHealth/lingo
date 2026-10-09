@@ -26,6 +26,7 @@ import {
   ColorCode,
   getColorCodeKey,
   handleDbColors,
+  getDisplayColorLabel,
 } from '../../types/ColorCode.ts';
 import ExternalRequestorSettingsModal from './components/externalRequestors/ExternalRequestorSettingsModal.tsx';
 import { useAllExternalRequestors } from '../../hooks/api/useInitializeTickets.tsx';
@@ -135,7 +136,9 @@ export function ExternalRequestorsSettings({
           return null;
         }
         return (params: GridCellParams): boolean => {
-          const color = getColorCodeKey(params.value as ColorCode);
+          // Match what the cell shows. A requestor with no colour shows "default"; reading the
+          // raw value threw on one, which broke the search box for the whole grid.
+          const color = getDisplayColorLabel(params.value as ColorCode);
           return color.toLowerCase().startsWith(value.toLowerCase());
         };
       },

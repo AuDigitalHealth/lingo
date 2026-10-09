@@ -11,6 +11,8 @@ import { Ticket } from '../../types/tickets/ticket';
 import { useCanEditTicket } from '../../hooks/api/tickets/useCanEditTicket.tsx';
 import UnableToEditTicketTooltip from './components/UnableToEditTicketTooltip.tsx';
 import { useInternalUsers } from '../../hooks/api/useInitializeJiraUsers';
+import useUserStore from '../../stores/UserStore.ts';
+import { isDescriptionLockedForUser } from '../../utils/helpers/tickets/descriptionLock.ts';
 
 interface DescriptionProps {
   ticket?: Ticket;
@@ -19,10 +21,12 @@ interface DescriptionProps {
 
 export default function Description({ ticket, editable }: DescriptionProps) {
   const { internalUsers } = useInternalUsers();
-  const isInternalUser = !!(
-    internalUsers &&
-    ticket?.createdBy &&
-    internalUsers.some((user: string) => user === ticket?.createdBy)
+  const { login } = useUserStore();
+  // Locked when an internal ("robot") account created the ticket, except for that account.
+  const isLockedToRobot = isDescriptionLockedForUser(
+    ticket?.createdBy,
+    internalUsers,
+    login,
   );
 
   const theme = useTheme();
@@ -33,8 +37,7 @@ export default function Description({ ticket, editable }: DescriptionProps) {
   }, []);
   const { canEdit } = useCanEditTicket(ticket);
 
-  // Disable editing if created by internal user
-  const canEditDescription = canEdit && !isInternalUser;
+  const canEditDescription = canEdit && !isLockedToRobot;
 
   if (editMode) {
     return <DescriptionEditor ticket={ticket} onCancel={setEditModeStable} />;
@@ -64,7 +67,7 @@ export default function Description({ ticket, editable }: DescriptionProps) {
               <Box sx={{ marginLeft: 'auto' }}>
                 <UnableToEditTicketTooltip
                   canEdit={canEdit}
-                  isInternalUser={isInternalUser}
+                  isInternalUser={isLockedToRobot}
                 >
                   <LoadingButton
                     id="ticket-description-edit"

@@ -454,23 +454,37 @@ export function createPreviewedProduct(
     .then(path => path.split('/').filter(Boolean).pop() as string);
 }
 
-// Gives a name to any new CTPP the name generator could not name.
+// Gives a name to every new concept the name generator could not name, in any group. On dev the
+// generator names everything; on UAT it has left the generic pack, branded pack and branded
+// container unnamed, and an unnamed concept blocks Create.
 function nameUnnamedConcepts() {
-  const name = `Snomio regression-${Date.now()}`;
-  cy.get(
-    '[data-testid="product-group-CTPP"] [data-testid="accodion-product"]',
-  ).each($product => {
-    if ($product.text().startsWith('Generated name unavailable')) {
-      cy.wrap($product).click();
-      cy.wrap($product).within(() => {
-        ['fsn-input', 'pt-input'].forEach(field => {
-          cy.get(`[data-testid="${field}"] textarea`)
-            .first()
-            .clear()
-            .type(name, { delay: 5 });
+  const base = `Snomio regression-${Date.now()}`;
+  cy.get('[data-testid^="product-group-"]').then($groups => {
+    $groups.each((_, group) => {
+      const label = (group.getAttribute('data-testid') ?? '').replace(
+        'product-group-',
+        '',
+      );
+      Cypress.$(group)
+        .find('[data-testid="accodion-product"]')
+        .each((index, product) => {
+          if (
+            !Cypress.$(product).text().startsWith('Generated name unavailable')
+          ) {
+            return;
+          }
+          const name = `${base} ${label} ${index + 1}`;
+          cy.wrap(product).click();
+          cy.wrap(product).within(() => {
+            ['fsn-input', 'pt-input'].forEach(field => {
+              cy.get(`[data-testid="${field}"] textarea`)
+                .first()
+                .clear()
+                .type(name, { delay: 5 });
+            });
+          });
         });
-      });
-    }
+    });
   });
 }
 

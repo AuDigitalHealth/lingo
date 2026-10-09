@@ -23,6 +23,13 @@ import {
 } from './helpers/ticket';
 
 const REQUESTOR = 'TestExternalRequestor';
+// On an environment with many requestors (UAT has production's, about 230) this one is far down
+// a dropdown that scrolls inside a popover, and Cypress cannot bring it fully into view there.
+// Scroll to it, then click it without the visibility check: the click still goes to the option's
+// own handler.
+function pickOption(option: Cypress.Chainable<JQuery<HTMLElement>>) {
+  option.scrollIntoView().click({ force: true });
+}
 const LABEL = 'ARTG Cancelled';
 
 // Picks the 15th of the month an empty date picker opens on (the current one)
@@ -75,9 +82,10 @@ describe('External Requestor Spec', () => {
       filterByTitle(ticket.title);
 
       cy.get(`#ticket-er-select-${ticket.id}`).click();
-      cy.get(`#ticket-er-select-${ticket.id}-container li`)
-        .contains(REQUESTOR)
-        .click();
+      // Click the item itself: its label is a chip that does not take clicks.
+      pickOption(
+        cy.contains(`#ticket-er-select-${ticket.id}-container li`, REQUESTOR),
+      );
       cy.get('#er-date-dialog').should(
         'contain.text',
         'Add External Requestor',
@@ -157,9 +165,7 @@ describe('External Requestor Spec', () => {
       cy.get('#labelsToRemove').click();
       cy.contains('.p-multiselect-panel li', LABEL).scrollIntoView().click();
       cy.get('#externalRequestors').click();
-      cy.contains('.p-multiselect-panel li', REQUESTOR)
-        .scrollIntoView()
-        .click();
+      pickOption(cy.contains('.p-multiselect-panel li', REQUESTOR));
       cy.get('body').type('{esc}');
 
       cy.intercept('PUT', '/api/tickets/bulk').as('bulkUpdate');
