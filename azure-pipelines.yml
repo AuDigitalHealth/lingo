@@ -341,7 +341,7 @@ jobs:
       - script: |
           set -euo pipefail
           mkdir -p ~/.config/pnpm
-          echo "store-dir=$(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/rc
+          echo "storeDir: $(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/config.yaml
           cd ui
           pnpm install --frozen-lockfile --prefer-offline
         displayName: 'pnpm install (UI)'
@@ -400,7 +400,7 @@ jobs:
       - script: |
           set -euo pipefail
           mkdir -p ~/.config/pnpm
-          echo "store-dir=$(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/rc
+          echo "storeDir: $(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/config.yaml
           cd ui
           pnpm install --frozen-lockfile --prefer-offline
         displayName: 'pnpm install (UI)'
@@ -566,7 +566,7 @@ jobs:
           mkdir -p "$(mavenCache)"
           echo "##vso[task.setvariable variable=M2_HOME]/opt/maven"
           mkdir -p ~/.config/pnpm
-          echo "store-dir=$(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/rc
+          echo "storeDir: $(Pipeline.Workspace)/.pnpm-store" > ~/.config/pnpm/config.yaml
         displayName: 'Create Maven Local Repo and set up M2_HOME'
 
       # Kick off the Testcontainers image pulls in the BACKGROUND so they overlap the ~3-4min

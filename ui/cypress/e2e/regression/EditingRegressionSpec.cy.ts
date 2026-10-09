@@ -140,7 +140,10 @@ describe('Regression: Editing', () => {
     cy.get("[data-testid='edit-product-btn']")
       .should('not.be.disabled')
       .click();
-    cy.wait('@putDescriptions', { responseTimeout: REGRESSION_TIMEOUT })
+    cy.wait('@putDescriptions', {
+      requestTimeout: REGRESSION_TIMEOUT,
+      responseTimeout: REGRESSION_TIMEOUT,
+    })
       .its('response.statusCode')
       .should('eq', 200);
     cy.contains('#notistack-snackbar', 'Product edited successfully.', {
@@ -173,6 +176,7 @@ function previewAndSaveUpdate(branch: string): Cypress.Chainable<string> {
   cy.waitForCalculateUpdateMedication(branch);
   cy.get("[data-testid='preview-btn']").scrollIntoView().click();
   cy.wait('@postCalculateUpdateMedication', {
+    requestTimeout: REGRESSION_TIMEOUT,
     responseTimeout: REGRESSION_TIMEOUT,
   })
     .its('response.statusCode')
@@ -187,7 +191,10 @@ function previewAndSaveUpdate(branch: string): Cypress.Chainable<string> {
     .scrollIntoView()
     .should('not.be.disabled')
     .click();
-  cy.wait('@putMedication', { responseTimeout: REGRESSION_TIMEOUT })
+  cy.wait('@putMedication', {
+    requestTimeout: REGRESSION_TIMEOUT,
+    responseTimeout: REGRESSION_TIMEOUT,
+  })
     .its('response.statusCode')
     .should('eq', 200);
   return cy

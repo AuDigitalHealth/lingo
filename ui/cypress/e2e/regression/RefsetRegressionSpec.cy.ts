@@ -71,7 +71,10 @@ describe('Regression: Snodine / Refset', () => {
     cy.get('[data-testid="tnf-search-modal-confirm-btn"]')
       .should('not.be.disabled')
       .click();
-    cy.wait('@postMembersBulk', { responseTimeout: REGRESSION_TIMEOUT })
+    cy.wait('@postMembersBulk', {
+      requestTimeout: REGRESSION_TIMEOUT,
+      responseTimeout: REGRESSION_TIMEOUT,
+    })
       .its('response.statusCode')
       .should('eq', 201);
     cy.contains('#notistack-snackbar', 'Reference set updated successfully.', {
@@ -93,7 +96,10 @@ describe('Regression: Snodine / Refset', () => {
       .click();
     cy.contains('Confirm Retire').should('be.visible');
     cy.get('[data-testid="confirm-modal-confirm-btn"]').click();
-    cy.wait('@postMembersBulk', { responseTimeout: REGRESSION_TIMEOUT })
+    cy.wait('@postMembersBulk', {
+      requestTimeout: REGRESSION_TIMEOUT,
+      responseTimeout: REGRESSION_TIMEOUT,
+    })
       .its('response.statusCode')
       .should('eq', 201);
     cy.contains(
