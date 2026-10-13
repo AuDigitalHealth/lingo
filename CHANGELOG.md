@@ -44,6 +44,19 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - Fixed the task list failing with a 500, and the UI showing "It looks like we're having issues", whenever a project held a task in the Authoring Platform's new `Ready For Review` status. `Task.Status` did not list that value, so Jackson rejected the whole task list rather than the one task, which also broke the backlog and product authoring screens that load it. `Ready For Review` is now a known status.
 - Added the `NCTS project sync` workflow, which tells aehrc/ncts-tooling when an issue here changes so the NCTS Tooling board (aehrc project #46) picks it up straight away. CI only; the application is unchanged.
 
+### Added
+- Added a **Create New Ticket** button to both Add Ticket Association dialogs: the one on a ticket and the one on a task. It creates a ticket from a title and links it to that ticket or task in one step, so authors no longer have to go to the backlog to create the ticket first. (#1953)
+- Added Cypress tests for **Create New Ticket** in both Add Ticket Association dialogs. On a ticket, `TicketAssociationSpec` creates a ticket from the dialog and checks it is linked from the current ticket, the author stays put and the dialog closes. On a task, `TaskAssociationSpec` does the same from a stubbed task, served as assigned to the logged-in user so its Add Ticket button is enabled. Both delete the ticket they create. Test-only change. (#2037)
+
+### Changed
+
+### Fixed
+
+### Security
+
+### Deprecated
+
+### Removed
 
 ## [1.4.9] - 2026-09-25
 - Fixed a product save failing against a locked branch being reported to the author as a fatal 500 server error. `SnowstormClient.waitForBranchLock` already waits out a lock that is present when a request starts, and gives up with a 423 LOCKED after 10 seconds, but the branch can be locked in the window between that check passing and Snowstorm beginning the bulk change — a classification, promotion or rebase starting on the task is enough. Snowstorm reports that as a failed batch whose *message* is "Branch ... is already locked", and it was surfacing as a `BatchSnowstormRequestFailedProblem` (500), which is both wrong — the branch being busy is an expected transient condition, not a server fault — and unactionable, since the author got a generic server error. A batch that fails on a branch lock is now a `BranchLockedProblem` (423) naming the branch and saying what to wait for. Because 423 is a 4xx, the existing `ClientErrorNoiseFilter` stops it reaching Sentry at all, where it had been landing as an unhandled fatal. The message also tells the author what it means for their data: the failed batch itself wrote nothing, because Snowstorm takes the branch lock before applying any content, but a single save issues several independent writes — property-only updates in one batch, created concepts in another, then refset memberships, then the ticket update, with a blob-storage upload before any of them — so an earlier step that already succeeded is not rolled back, and the product should be re-opened before retrying. `BranchLockedProblem` now carries guidance in all three places it is raised. Also stopped a failed batch that reports no concept ids throwing a `NullPointerException` from `Objects.requireNonNull` in place of Snowstorm's actual failure message — which is exactly the shape a batch that failed before doing any work returns. (IEDC-9351)

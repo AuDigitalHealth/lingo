@@ -14,6 +14,7 @@
 /// limitations under the License.
 ///
 
+import { Task } from '../../src/types/task';
 import { Ticket } from '../../src/types/tickets/ticket';
 import {
   createTicketViaApi,
@@ -29,6 +30,8 @@ const drawer = () => cy.get('.MuiDrawer-paper');
 
 describe('Task Association Spec', () => {
   let ticket: Ticket | undefined;
+  // A ticket a test creates through the UI rather than the API.
+  let created: Ticket | undefined;
 
   beforeEach(() => {
     // eslint-disable-next-line @typescript-eslint/no-unsafe-argument
@@ -42,7 +45,9 @@ describe('Task Association Spec', () => {
   afterEach(() => {
     // Deleting the ticket removes its task association.
     if (ticket) deleteTicketById(ticket.id);
+    if (created) deleteTicketById(created.id);
     ticket = undefined;
+    created = undefined;
   });
 
   it('adds a task to a ticket and removes it', () => {
@@ -76,5 +81,80 @@ describe('Task Association Spec', () => {
     cy.request<Ticket>(`/api/tickets/ticketNumber/${t.ticketNumber}`)
       .its('body.taskAssociation')
       .should('not.exist');
+  });
+
+  it('creates a new ticket from a task and links it to the task', () => {
+    const title = `e2e-task-created-${Date.now()}`;
+    // The task page only lets the task's assignee add a ticket, so serve the
+    // stub task as assigned to whoever is logged in. It is served In Progress:
+    // the page moves its assignee's New tasks to In Progress through the
+    // Authoring Platform, which does not have this task.
+    cy.request<{ login: string }>('/api/auth')
+      .its('body.login')
+      .then(login => {
+        cy.fixture<Task[]>('test-tasks.json').then(tasks => {
+          cy.intercept(
+            'GET',
+            '/api/tasks',
+            tasks.map(task =>
+              task.key === TASK
+                ? {
+                    ...task,
+                    status: 'In Progress',
+                    assignee: { ...task.assignee, username: login },
+                  }
+                : task,
+            ),
+          );
+        });
+      });
+    // Nor does Snowstorm have its branch, and while that lookup fails the page
+    // keeps reloading the task, so serve an unlocked branch.
+    const branchPath = `MAIN/SNOMEDCT-AU/AUAMT/${TASK}`;
+    cy.intercept(
+      'GET',
+      `/snowstorm/branches/${encodeURIComponent(branchPath)}`,
+      {
+        path: branchPath,
+        state: 'UP_TO_DATE',
+        locked: false,
+        containsContent: false,
+        metadata: { internal: { classified: 'false' } },
+      },
+    );
+
+    cy.visit(`/dashboard/tasks/edit/${TASK}`);
+    cy.get('[data-testid="tickets-link"]', { timeout: 20000 }).click();
+    cy.intercept({ method: 'POST', pathname: '/api/tickets' }).as('create');
+    cy.intercept('POST', `/api/tickets/*/taskAssociations/${TASK}`).as(
+      'addTask',
+    );
+    cy.get('[data-testid="add-ticket-btn"]').should('be.enabled').click();
+    cy.get('[data-testid="create-task-ticket-btn"]').click();
+    cy.get('[data-testid="create-ticket-title"]').find('input').type(title);
+    cy.get('[data-testid="create-ticket-submit"]').click();
+
+    cy.wait('@create').then(({ response }) => {
+      expect(response?.statusCode).to.be.within(200, 201);
+      created = response?.body as Ticket;
+    });
+    cy.wait('@addTask').its('response.statusCode').should('eq', 200);
+
+    // The author stays on the task.
+    cy.location('pathname').should('include', `/dashboard/tasks/edit/${TASK}`);
+    cy.then(() => {
+      const t = created as Ticket;
+      cy.contains(
+        '#notistack-snackbar',
+        `Created ticket ${t.ticketNumber} and linked it to ${TASK}`,
+      ).should('be.visible');
+      cy.request<Ticket>(`/api/tickets/ticketNumber/${t.ticketNumber}`).then(
+        ({ body }) => {
+          expect(body.title).to.eq(title);
+          expect(body.taskAssociation?.taskId).to.eq(TASK);
+        },
+      );
+    });
+    cy.get('[aria-label="tickets"]').should('contain.text', title);
   });
 });

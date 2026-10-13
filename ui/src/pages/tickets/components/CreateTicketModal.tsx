@@ -2,7 +2,7 @@ import { useState } from 'react';
 import BaseModal from '../../../components/modal/BaseModal';
 import BaseModalBody from '../../../components/modal/BaseModalBody';
 import BaseModalHeader from '../../../components/modal/BaseModalHeader';
-import { TicketDtoMinimal } from '../../../types/tickets/ticket';
+import { Ticket, TicketDtoMinimal } from '../../../types/tickets/ticket';
 import BaseModalFooter from '../../../components/modal/BaseModalFooter';
 import { Button, TextField } from '@mui/material';
 import TicketsService from '../../../api/TicketsService';
@@ -16,11 +16,14 @@ interface CreateTicketModalProps {
   open: boolean;
   handleClose: () => void;
   title: string;
+  // When set, the new ticket is handed back here instead of opening it.
+  onCreated?: (ticket: Ticket) => Promise<void> | void;
 }
 export default function CreateTicketModal({
   open,
   handleClose,
   title,
+  onCreated,
 }: CreateTicketModalProps) {
   const [ticketTitle, setTicketTitle] = useState<string>();
   const [loading, setLoading] = useState(false);
@@ -35,9 +38,14 @@ export default function CreateTicketModal({
       setLoading(true);
       const ticket: TicketDtoMinimal = { title: ticketTitle };
       TicketsService.createTicket(ticket)
-        .then(ticket => {
+        .then(async ticket => {
           mergeTicket(ticket);
-          navigate(`individual/${ticket.ticketNumber}`);
+          if (onCreated) {
+            await onCreated(ticket);
+          } else {
+            navigate(`individual/${ticket.ticketNumber}`);
+          }
+          setTicketTitle(undefined);
           handleClose();
         })
         .catch(error => {

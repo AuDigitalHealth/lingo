@@ -7,7 +7,7 @@
 -- Each title says which side of the filter the ticket belongs on, and the description says what the
 -- reviewer should see, so the test is to apply the filter and compare.
 --
--- Re-runnable. Everything it writes lives at id >= 9000 (rev >= 9000 for revinfo), and the teardown
+-- Re-runnable. Everything it writes lives at ids 9200-9299, and the teardown
 -- at the top removes exactly that range, so rows created through the app are never touched.
 --
 -- Run it with scripts/seed/seed-local-db.sh, or directly:
@@ -27,16 +27,16 @@ BEGIN;
 -- Teardown. Ordered so no foreign key is left dangling; revinfo goes last because every audit
 -- mirror points at it.
 -- ---------------------------------------------------------------------------------------------
-DELETE FROM ticket_external_requestors_aud     WHERE ticket_id >= 9000;
-DELETE FROM ticket_external_requestors         WHERE ticket_id >= 9000;
-DELETE FROM ticket_labels_aud                  WHERE ticket_id >= 9000;
-DELETE FROM ticket_labels                      WHERE ticket_id >= 9000;
-DELETE FROM ticket_additional_field_values_aud WHERE ticket_id >= 9000;
-DELETE FROM ticket_additional_field_values     WHERE ticket_id >= 9000;
-DELETE FROM additional_field_value             WHERE id >= 9000;
-DELETE FROM ticket_aud                         WHERE id >= 9000;
-DELETE FROM ticket                             WHERE id >= 9000;
-DELETE FROM revinfo                            WHERE rev >= 9000;
+DELETE FROM ticket_external_requestors_aud     WHERE ticket_id BETWEEN 9200 AND 9299;
+DELETE FROM ticket_external_requestors         WHERE ticket_id BETWEEN 9200 AND 9299;
+DELETE FROM ticket_labels_aud                  WHERE ticket_id BETWEEN 9200 AND 9299;
+DELETE FROM ticket_labels                      WHERE ticket_id BETWEEN 9200 AND 9299;
+DELETE FROM ticket_additional_field_values_aud WHERE ticket_id BETWEEN 9200 AND 9299;
+DELETE FROM ticket_additional_field_values     WHERE ticket_id BETWEEN 9200 AND 9299;
+DELETE FROM additional_field_value             WHERE id BETWEEN 9200 AND 9299;
+DELETE FROM ticket_aud                         WHERE id BETWEEN 9200 AND 9299;
+DELETE FROM ticket                             WHERE id BETWEEN 9200 AND 9299;
+DELETE FROM revinfo                            WHERE rev BETWEEN 9200 AND 9299;
 
 -- ---------------------------------------------------------------------------------------------
 -- Tickets.

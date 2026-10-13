@@ -33,11 +33,13 @@ cypress/
 │   ├── TicketMiscSpec.cy.ts         # Attachment preview, clear priority,
 │   │                                # created dates
 │   ├── TasksQuickFilterSpec.cy.ts   # Task list from a stubbed /api/tasks
-│   ├── TicketAssociationSpec.cy.ts  # Link, show, block re-linking, unlink
+│   ├── TicketAssociationSpec.cy.ts  # Link, show, block re-linking, unlink;
+│   │                                # create a new ticket and link it
 │   ├── TicketDrawerSpec.cy.ts       # Description, history, delete, clear
 │   │                                # fields, closed ticket read-only
 │   ├── AdditionalFieldsSpec.cy.ts   # List toggle, delete, invalid dates
-│   ├── TaskAssociationSpec.cy.ts    # Add and remove a task (stubbed tasks)
+│   ├── TaskAssociationSpec.cy.ts    # Add and remove a task; create a ticket
+│   │                                # from a task (stubbed tasks)
 │   ├── regression/                  # The regression testing guideline:
 │   │                                # authoring, editing, Tick and Flick
 │   │                                # (see regression/README.md)

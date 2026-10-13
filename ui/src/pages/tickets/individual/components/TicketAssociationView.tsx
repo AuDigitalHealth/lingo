@@ -30,6 +30,8 @@ import {
   getTicketAssociationByTicketIdOptions,
   useTicketAssociationByTicketId,
 } from '../../../../hooks/api/tickets/useTicketById.tsx';
+import CreateTicketModal from '../../components/CreateTicketModal';
+import { useSnackbar } from 'notistack';
 
 interface TicketAssociationViewProps {
   ticket: Ticket | undefined;
@@ -229,8 +231,31 @@ function TicketAssociationModal({
       return id != ticket?.id;
     });
   const queryClient = useQueryClient();
+  const { enqueueSnackbar } = useSnackbar();
 
   const [selectedTicket, setSelectedTicket] = useState<Ticket | null>(null);
+  const [createModalOpen, setCreateModalOpen] = useState(false);
+
+  const handleTicketCreated = async (newTicket: Ticket) => {
+    if (!ticket) return;
+    try {
+      await TicketsService.createTicketAssociation(ticket.id, newTicket.id);
+      void queryClient.invalidateQueries({
+        queryKey: getTicketAssociationByTicketIdOptions(ticket.id).queryKey,
+      });
+      enqueueSnackbar(
+        `Created ticket ${newTicket.ticketNumber} and linked it to this ticket`,
+        { variant: 'success' },
+      );
+      toggleModal();
+    } catch (error) {
+      enqueueSnackbar(
+        `Created ticket ${newTicket.ticketNumber}, but could not link it to this ticket: ${String(error)}`,
+        { variant: 'error' },
+      );
+    }
+  };
+
   const handleSubmit = () => {
     if (selectedTicket && ticket) {
       void (async () => {
@@ -251,6 +276,12 @@ function TicketAssociationModal({
   };
   return (
     <BaseModal open={open} handleClose={toggleModal}>
+      <CreateTicketModal
+        open={createModalOpen}
+        handleClose={() => setCreateModalOpen(false)}
+        title="Create New Ticket"
+        onCreated={handleTicketCreated}
+      />
       <BaseModalHeader title="Add Ticket Association" />
       <BaseModalBody>
         <TicketAutocomplete
@@ -263,7 +294,19 @@ function TicketAssociationModal({
         />
       </BaseModalBody>
       <BaseModalFooter
-        startChildren={<></>}
+        startChildren={
+          <Button
+            data-testid="create-associated-ticket-btn"
+            color="primary"
+            size="small"
+            variant="outlined"
+            startIcon={<Add />}
+            onClick={() => setCreateModalOpen(true)}
+            disabled={!ticket}
+          >
+            Create New Ticket
+          </Button>
+        }
         endChildren={
           <Button
             color="primary"
