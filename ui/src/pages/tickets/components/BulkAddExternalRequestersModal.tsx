@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import useTicketStore from '../../../stores/TicketStore';
 
 import BaseModal from '../../../components/modal/BaseModal';
@@ -40,17 +40,33 @@ import {
   containsCharacters,
   detectDelimiter,
 } from '../../../utils/helpers/commonUtils';
+import { DatePicker } from '@mui/x-date-pickers/DatePicker';
+import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
+import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
+import dayjs, { Dayjs } from 'dayjs';
 import { Controller, useForm } from 'react-hook-form';
 import { yupResolver } from '@hookform/resolvers/yup';
 import { bulkAddExternalRequestorSchema } from '../../../types/productValidations';
 
-import { FieldLabelRequired } from '../../products/components/style/ProductBoxes.tsx';
+import {
+  FieldLabel,
+  FieldLabelRequired,
+} from '../../products/components/style/ProductBoxes.tsx';
 import {
   useAllAdditionalFieldsTypes,
   useAllAdditionalFieldsTypesValues,
   useAllExternalRequestors,
 } from '../../../hooks/api/useInitializeTickets.tsx';
 import { getExternalRequestorByName } from '../../../utils/helpers/tickets/externalRequestorUtils.ts';
+import {
+  useAllIterations,
+  useAllPriorityBuckets,
+} from '../../../hooks/api/useInitializeTickets.tsx';
+import {
+  calculateDueDate,
+  slaLabel,
+} from '../../../utils/helpers/tickets/priorityUtils.ts';
+import { DATE_FORMAT } from '../../../utils/helpers/dateUtils.ts';
 
 interface BulkAddExternalRequestersModalProps {
   open: boolean;
@@ -78,11 +94,43 @@ export default function BulkAddExternalRequestersModal({
   const [showSummaryDialog, setShowSummaryDialog] = useState(false);
   const [bulkAddExternalRequestorRequest, setBulkAddExternalRequestorRequest] =
     useState<BulkAddExternalRequestorRequest | undefined>();
+  // Issue #1959: metadata stamped across the whole batch. All optional.
+  const [requestDate, setRequestDate] = useState<Dayjs | null>(dayjs());
+  const [priorityBucketName, setPriorityBucketName] = useState<string>('');
+  const [dueDate, setDueDate] = useState<Dayjs | null>(null);
+  const [comment, setComment] = useState<string>('');
 
   const { externalRequestors } = useAllExternalRequestors();
   const { additionalFieldTypes } = useAllAdditionalFieldsTypes();
   const { additionalFieldsTypesWithValues } =
     useAllAdditionalFieldsTypesValues();
+  const { priorityBuckets } = useAllPriorityBuckets();
+  const { iterations } = useAllIterations();
+  const sortedPriorityBuckets = [...priorityBuckets].sort(
+    (a, b) => a.orderIndex - b.orderIndex,
+  );
+  const selectedPriorityBucket = priorityBuckets.find(
+    p => p.name === priorityBucketName,
+  );
+
+  // The due date follows the priority and the request date: changing either recalculates it. A
+  // manual edit stands until one of those two changes again.
+  //
+  // The calculation mirrors the backend's rather than assuming a plain day offset, so a priority
+  // that follows the release calendar previews the release it lands in, and one measured in whole
+  // months previews the end of the month rather than thirty days on.
+  const calculatedDueDate = calculateDueDate(
+    requestDate,
+    selectedPriorityBucket,
+    iterations,
+  );
+  const calculatedDueDateKey = calculatedDueDate?.valueOf() ?? null;
+  useEffect(() => {
+    setDueDate(
+      calculatedDueDateKey === null ? null : dayjs(calculatedDueDateKey),
+    );
+  }, [calculatedDueDateKey]);
+
   const defaultForm: BulkAddExternalRequestorRequest = {
     additionalFieldTypeName: defaultAdditionalFieldType?.name,
     fieldValues: [],
@@ -130,6 +178,10 @@ export default function BulkAddExternalRequestersModal({
     setInputValue('');
     setSelectedFilter(defaultAdditionalFieldType?.name);
     setSelectedFilterType(defaultAdditionalFieldType?.type);
+    setRequestDate(dayjs());
+    setPriorityBucketName('');
+    setDueDate(null);
+    setComment('');
     reset(defaultForm);
   };
 
@@ -176,6 +228,12 @@ export default function BulkAddExternalRequestersModal({
 
       data.externalRequestors = tempSelectedExternalRequestors.map(e => e.name);
       data.fieldValues = uniqueSortedArray;
+      // Send undefined rather than an empty string so the backend treats an untouched field as
+      // "leave it alone" instead of writing a blank over it.
+      data.dateRequested = requestDate?.format('YYYY-MM-DD');
+      data.priorityBucketName = priorityBucketName || undefined;
+      data.dueDate = dueDate?.format('YYYY-MM-DD');
+      data.comment = comment.trim() || undefined;
 
       setSelectedExternalRequesters(tempSelectedExternalRequestors);
       setBulkAddExternalRequestorRequest(data);
@@ -298,6 +356,76 @@ export default function BulkAddExternalRequestersModal({
                     </Select>
                   </FormControl>
                 </Grid>
+                <Grid sx={{ paddingTop: 3 }}>
+                  <FormControl fullWidth>
+                    <FieldLabel>Request Date</FieldLabel>
+                    <LocalizationProvider dateAdapter={AdapterDayjs}>
+                      <DatePicker
+                        format={DATE_FORMAT}
+                        value={requestDate}
+                        onChange={setRequestDate}
+                        slotProps={{
+                          textField: {
+                            id: 'bulk-request-date',
+                            fullWidth: true,
+                          },
+                          field: { clearable: true },
+                        }}
+                      />
+                    </LocalizationProvider>
+                  </FormControl>
+                </Grid>
+                <Grid sx={{ paddingTop: 3 }}>
+                  <FormControl fullWidth>
+                    <FieldLabel>Priority</FieldLabel>
+                    <Select
+                      id="bulk-priority-select"
+                      value={priorityBucketName}
+                      displayEmpty
+                      onChange={(e: SelectChangeEvent<string>) =>
+                        setPriorityBucketName(e.target.value)
+                      }
+                      renderValue={value => value || 'No priority'}
+                      sx={{ width: '100%' }}
+                    >
+                      <MenuItem value="">
+                        <em>No priority</em>
+                      </MenuItem>
+                      {sortedPriorityBuckets.map(priorityBucket => (
+                        <MenuItem
+                          key={priorityBucket.id}
+                          value={priorityBucket.name}
+                        >
+                          {priorityBucket.description
+                            ? `${priorityBucket.name} — ${priorityBucket.description}`
+                            : priorityBucket.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                </Grid>
+                <Grid sx={{ paddingTop: 3 }}>
+                  <FormControl fullWidth>
+                    <FieldLabel>Due Date</FieldLabel>
+                    <LocalizationProvider dateAdapter={AdapterDayjs}>
+                      <DatePicker
+                        format={DATE_FORMAT}
+                        value={dueDate}
+                        onChange={setDueDate}
+                        slotProps={{
+                          textField: {
+                            id: 'bulk-due-date',
+                            fullWidth: true,
+                            helperText: selectedPriorityBucket
+                              ? slaLabel(selectedPriorityBucket)
+                              : 'Select a priority to calculate',
+                          },
+                          field: { clearable: true },
+                        }}
+                      />
+                    </LocalizationProvider>
+                  </FormControl>
+                </Grid>
               </Grid>
 
               <Grid item xs>
@@ -377,6 +505,7 @@ export default function BulkAddExternalRequestersModal({
                   ) : (
                     <TextField
                       {...register('fieldValues')}
+                      id="bulk-field-values"
                       onChange={handleFieldValueChange}
                       value={inputValue}
                       multiline
@@ -400,19 +529,29 @@ export default function BulkAddExternalRequestersModal({
               </Grid>
             </Grid>
             <Box sx={{ paddingTop: 2 }}>
+              <FormControl fullWidth>
+                <FieldLabel>Bulk Comment</FieldLabel>
+                <TextField
+                  id="bulk-comment"
+                  value={comment}
+                  onChange={event => setComment(event.target.value)}
+                  multiline
+                  rows={3}
+                  fullWidth
+                  variant="outlined"
+                  placeholder="Applied as a comment on every ticket in the batch — for example the Terminology Support Jira link"
+                />
+              </FormControl>
+            </Box>
+            <Box sx={{ paddingTop: 2 }}>
               <Stack spacing={1} direction="row" justifyContent="end">
                 <Button
+                  data-testid="bulk-add-submit"
                   color="success"
                   size="small"
                   variant="contained"
                   type="submit"
-                  disabled={
-                    !readyForUpdate(
-                      selectedExternalRequestersInput,
-                      selectedFilter,
-                      inputValue,
-                    )
-                  }
+                  disabled={!readyForUpdate(selectedFilter, inputValue)}
                 >
                   Update Tickets
                 </Button>
@@ -423,7 +562,9 @@ export default function BulkAddExternalRequestersModal({
                   disabled={
                     !(
                       inputValue.length > 0 ||
-                      selectedExternalRequestersInput.length > 0
+                      selectedExternalRequestersInput.length > 0 ||
+                      priorityBucketName.length > 0 ||
+                      comment.length > 0
                     )
                   }
                   onClick={() => handleClear()}
@@ -491,7 +632,7 @@ function BulkAddSummaryModal({
   } else {
     return (
       <BaseModal open={open} handleClose={handleClose} sx={{ width: '30%' }}>
-        <BaseModalHeader title="Tickets with the following values will have these external requesters added to them" />
+        <BaseModalHeader title="Tickets with the following values will be created or updated with the details below" />
         <BaseModalBody>
           {/*{isPending && (<Loading></Loading>)}*/}
           <Box width="100%" padding={3}>
@@ -545,6 +686,9 @@ function BulkAddSummaryModal({
                 />
               </Grid>
             </Grid>
+            <BulkMetadataSummary
+              bulkAddExternalRequestorRequest={bulkAddExternalRequestorRequest}
+            />
           </Box>
         </BaseModalBody>
         <BaseModalFooter
@@ -653,6 +797,67 @@ function BulkAddWarningModal({
   );
 }
 
+/**
+ * The batch-wide metadata from issue #1959, shown on the confirm step so the author can see what
+ * will be stamped on every ticket before they commit to the import.
+ */
+function BulkMetadataSummary({
+  bulkAddExternalRequestorRequest,
+}: {
+  bulkAddExternalRequestorRequest: BulkAddExternalRequestorRequest;
+}) {
+  const { dateRequested, priorityBucketName, dueDate, comment } =
+    bulkAddExternalRequestorRequest;
+  const rows: Option[] = [
+    { primary: 'Request Date', secondary: formatIsoDate(dateRequested) },
+    { primary: 'Priority', secondary: priorityBucketName ?? 'None' },
+    { primary: 'Due Date', secondary: formatIsoDate(dueDate) },
+    { primary: 'Bulk Comment', secondary: comment ?? 'None' },
+  ];
+
+  return (
+    <Grid container spacing={2} sx={{ paddingTop: 2 }}>
+      <Grid item xs>
+        <Paper
+          sx={{
+            border: '1px solid',
+            borderColor: 'divider',
+            borderRadius: 2,
+          }}
+        >
+          <ListSubheader>Applied to every ticket</ListSubheader>
+          <List>
+            {rows.map(row => (
+              <ListItem key={row.primary}>
+                <ListItemText
+                  primary={
+                    <>
+                      <Typography variant="body2" color="textSecondary">
+                        {row.primary}
+                      </Typography>
+                      <Typography
+                        variant="body1"
+                        sx={{ wordBreak: 'break-word' }}
+                      >
+                        {row.secondary}
+                      </Typography>
+                    </>
+                  }
+                />
+              </ListItem>
+            ))}
+          </List>
+        </Paper>
+      </Grid>
+    </Grid>
+  );
+}
+
+/** Renders a YYYY-MM-DD value the way the rest of the ticket screens do, or 'None'. */
+function formatIsoDate(isoDate: string | undefined): string {
+  return isoDate ? dayjs(isoDate).format(DATE_FORMAT) : 'None';
+}
+
 interface Option {
   primary: string;
   secondary?: string; // Optional secondary text
@@ -725,15 +930,12 @@ const convertExternalRequesterInputToArray = (
   ) as ExternalRequestor[];
 };
 
+// Issue #1959: a batch needs a filter and at least one value. Everything else — requesters,
+// request date, priority, due date, comment — is optional metadata.
 const readyForUpdate = (
-  selectedExternalRequestersInput: string[],
   selectedFilter: string | undefined,
   inputValue: string,
 ) => {
   if (selectedFilter === undefined) return false;
-  return (
-    selectedFilter.trim().length > 0 &&
-    selectedExternalRequestersInput.length > 0 &&
-    inputValue.trim().length > 0
-  );
+  return selectedFilter.trim().length > 0 && inputValue.trim().length > 0;
 };

@@ -90,6 +90,53 @@ Local runs pick a profile via `spring.profiles.active`. Available profiles in
 
 The `application-test.properties` file is for tests; do not commit local edits to it.
 
+## Local database and seed data
+
+The local dev database is the `docker-db-1` container: **`postgresql://postgres@localhost:5431/snomio`**,
+trust auth so no password. It is often stopped — `docker start docker-db-1` before using it.
+
+**Any branch whose change needs manual testing must ship a seed, and it should be written and run
+as part of the change without being asked.** A reviewer opening the app should find data that
+exercises the new behaviour, not an empty backlog they have to populate by hand first.
+
+Seeds live in `scripts/seed/` and are run through the shared runner:
+
+```bash
+./scripts/seed/seed-local-db.sh release-window-due-date-seed.sql   # no argument lists what exists
+```
+
+Conventions every seed follows, so re-running one is always safe:
+
+- Everything it writes lives at **`id >= 9000`** (and `rev >= 9000` for `revinfo`), and it opens
+  with a teardown deleting exactly that range. Rows created through the app are never touched.
+- Wrapped in a single `BEGIN`/`COMMIT` with `\set ON_ERROR_STOP on`.
+- Timestamps written as `TIMESTAMPTZ '... 12:00+10'` — midday Brisbane, the default
+  `snomio.timezone` — so the calendar day a row renders on does not depend on the reader's zone.
+- `state` and `ticket_type` ids resolved by label rather than hardcoded, so the seed survives a
+  database whose ids differ from a freshly migrated one.
+- Where the feature derives a value on a user action, seed the *inputs* and leave the derived field
+  blank, with the expected answer written into the ticket description. The manual test is then to
+  perform the action and compare.
+
+### Check the schema version before seeding
+
+Switching branches does not change the database. A local DB can be carrying migrations from a
+branch you have left, which makes it unusable for the branch you are on — Flyway refuses to start
+against applied versions it cannot resolve locally, and a migration may already have run in a
+different form:
+
+```bash
+docker exec docker-db-1 psql -U postgres -d snomio \
+  -c "SELECT version, description FROM flyway_schema_history ORDER BY installed_rank DESC LIMIT 5;"
+```
+
+If it lists versions this branch does not have, the database has to be recreated before it can be
+seeded — dump it first (`pg_dump -U postgres -d snomio`), then `DROP DATABASE` / `CREATE DATABASE`
+and let the app's Flyway run on startup. **Recreating is destructive: confirm with the user first**,
+and check what is actually in there (a DB holding only `id >= 9000` seed rows is disposable; one
+with rows below that has hand-created work in it).
+
+
 ## Data class conventions
 
 - **JPA entities** (anything Hibernate manages — `@Entity`, `@Audited`, etc.) use Lombok

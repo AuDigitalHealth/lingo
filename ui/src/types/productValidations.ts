@@ -70,11 +70,16 @@ export const bulkAddExternalRequestorSchema: yup.ObjectSchema<BulkAddExternalReq
       .of(yup.string().required('Field value cannot be empty'))
       .required('Field Values are required')
       .min(1, 'At least one field value is required'),
+    // Issue #1959: none of the metadata is mandatory. A batch is valid with just the field type
+    // and its values, so it can be submitted for its priority, due date or comment alone.
     externalRequestors: yup
       .array()
       .of(yup.string().required('External Requestor cannot be empty'))
-      .required('External Requestors are required')
-      .min(1, 'At least one external requestor is required'),
+      .default([]),
+    dateRequested: yup.string().optional(),
+    priorityBucketName: yup.string().optional(),
+    dueDate: yup.string().optional(),
+    comment: yup.string().optional(),
   });
 
 // Define the validation schema

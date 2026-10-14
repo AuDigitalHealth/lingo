@@ -17,6 +17,8 @@
 export const ticketLabelsKey = 'ticket.labels';
 export const ticketIterationsKey = 'ticket.iterations';
 
+export const priorityBucketsKey = 'priority-buckets';
+
 export const ticketExternalRequestors = 'ticket.externalRequestors';
 
 export const bulkAuthorPackSizes = 'bulk-author-pack-sizes';

@@ -30,6 +30,8 @@ cypress/
 │   ├── BacklogExportSpec.cy.ts      # Export presets; CSV export
 │   ├── ExternalRequestorSpec.cy.ts  # Date requested; update with requestors;
 │   │                                # bulk edit
+│   ├── PriorityDueDateSpec.cy.ts    # Due date from a priority: ticket, bulk
+│   │                                # import, Edit Priorities page
 │   ├── TicketMiscSpec.cy.ts         # Attachment preview, clear priority,
 │   │                                # created dates
 │   ├── TasksQuickFilterSpec.cy.ts   # Task list from a stubbed /api/tasks

@@ -117,6 +117,7 @@ import java.util.function.Function;
 import java.util.function.LongFunction;
 import java.util.function.UnaryOperator;
 import java.util.stream.Collectors;
+import java.util.stream.Stream;
 import lombok.Getter;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -138,6 +139,9 @@ public class TicketServiceImpl implements TicketService {
 
   public static final String ARTGID = "ARTGID";
   private static final int ITEMS_TO_PROCESS = 60000;
+  // A ticket created outside a bulk import carries no batch priority or due date.
+  private static final BulkTicketDefaults NO_BULK_DEFAULTS =
+      new BulkTicketDefaults(null, null, null, null);
   protected final Log logger = LogFactory.getLog(getClass());
   private final TicketRepository ticketRepository;
   private final AdditionalFieldTypeRepository additionalFieldTypeRepository;
@@ -168,6 +172,8 @@ public class TicketServiceImpl implements TicketService {
   private final LabelMapper labelMapper;
 
   private final AttachmentService attachmentService;
+
+  private final TicketDueDateService ticketDueDateService;
 
   /** The zone whose calendar day counts as "today" for dates this service records. */
   private final ZoneId businessZoneId;
@@ -208,6 +214,7 @@ public class TicketServiceImpl implements TicketService {
       LabelMapper labelMapper,
       ExternalRequestorMapper externalRequestorMapper,
       AttachmentService attachmentService,
+      TicketDueDateService ticketDueDateService,
       ZoneId businessZoneId) {
     this.ticketRepository = ticketRepository;
     this.additionalFieldTypeRepository = additionalFieldTypeRepository;
@@ -233,6 +240,7 @@ public class TicketServiceImpl implements TicketService {
     this.bulkProductActionMapper = bulkProductActionMapper;
     this.externalRequestorMapper = externalRequestorMapper;
     this.attachmentService = attachmentService;
+    this.ticketDueDateService = ticketDueDateService;
     this.labelMapper = labelMapper;
     this.businessZoneId = businessZoneId;
   }
@@ -1441,6 +1449,15 @@ public class TicketServiceImpl implements TicketService {
     ticketToCopyTo.setDescription(ticketToCopyFrom.getDescription());
     ticketToCopyTo.setAssignee(ticketToCopyFrom.getAssignee());
 
+    // Carry a due date supplied on create across before addPriorityToTicket runs, so the #1949
+    // calculation sees it and leaves it alone. Without this a POST that sets both a priority and a
+    // due date lost the caller's date to the derived one, because a new ticket starts blank.
+    // Create only: on update the due date is owned by PUT /api/tickets/{id}/dueDate, and copying a
+    // null from the DTO here would wipe the stored date on every ordinary ticket save.
+    if (isNew) {
+      ticketToCopyTo.setDueDate(ticketToCopyFrom.getDueDate());
+    }
+
     addLabelsToTicket(ticketToCopyTo, ticketToCopyFrom);
     addExternalRequestorsToTicket(ticketToCopyTo, dto.getExternalRequestors());
     addStateToTicket(ticketToCopyTo, ticketToCopyFrom);
@@ -1660,6 +1677,12 @@ public class TicketServiceImpl implements TicketService {
       }
     }
     ticketToSave.setPriorityBucket(priorityBucketToAdd);
+
+    // Issue #1949: derive the due date from the new priority. Only fills a blank due date, so a
+    // date the author set by hand — or one derived by an earlier priority change — is left alone.
+    // Called after the external requestors have been copied across (see the callers), because the
+    // earliest requested date is what the offset is added to.
+    ticketDueDateService.applyDueDateIfAbsent(ticketToSave);
   }
 
   private void addAdditionalFieldToTicket(Ticket ticketToSave, TicketDto existingDto) {
@@ -1770,7 +1793,8 @@ public class TicketServiceImpl implements TicketService {
       TicketMetadata ticketMetadata,
       List<ResolvedExternalRequestor> resolvedRequestors,
       List<Label> resolvedLabels) {
-    return createNewTicket(ticketMetadata, resolvedRequestors, resolvedLabels, null);
+    return createNewTicket(
+        ticketMetadata, resolvedRequestors, resolvedLabels, null, NO_BULK_DEFAULTS);
   }
 
   /**
@@ -1780,12 +1804,14 @@ public class TicketServiceImpl implements TicketService {
    *     additional field so subsequent {@link #createOrGetTicketsByArtgId} lookups can dedupe on
    *     it. Required whenever this is used for the ARTGID path — without it the new ticket would be
    *     invisible to the dedupe query that created it.
+   * @param defaults the batch's priority and due date when a bulk import is creating the ticket
    */
   private Ticket createNewTicket(
       TicketMetadata ticketMetadata,
       List<ResolvedExternalRequestor> resolvedRequestors,
       List<Label> resolvedLabels,
-      String artgIdForDedupe) {
+      String artgIdForDedupe,
+      BulkTicketDefaults defaults) {
     // A caller that composed the ticket resolved its state too — a reopened entry is not "To Do".
     // Falls back to "To Do" for a caller that supplied no state, which is every caller that submits
     // a bare identifier.
@@ -1804,6 +1830,7 @@ public class TicketServiceImpl implements TicketService {
     }
     TicketDto ticketDto = ticketMapper.toDto(newTicket);
     applyComposedContent(ticketDto, ticketMetadata);
+    applyBulkDefaultsToNewTicket(ticketDto, defaults);
     Set<TicketExternalRequestorDto> erDtos =
         resolvedRequestors.stream()
             .map(
@@ -1851,7 +1878,7 @@ public class TicketServiceImpl implements TicketService {
       }
       logger.warn(
           "Caller supplied unknown state label '"
-              + stateLabel
+              + forLog(stateLabel)
               + "' — falling back to "
               + defaultLabel);
     }
@@ -1961,12 +1988,14 @@ public class TicketServiceImpl implements TicketService {
                     ticketMetadata,
                     resolvedRequestors,
                     resolvedLabels,
-                    ticketMetadata.getDedupeKey())
+                    ticketMetadata.getDedupeKey(),
+                    NO_BULK_DEFAULTS)
                 : composeViaSubmissionGateway(
                     Long.valueOf(ticketMetadata.getDedupeKey()),
                     resolvedRequestors,
                     resolvedLabels,
-                    Optional.ofNullable(ticketMetadata.getResolvedDescription()));
+                    Optional.ofNullable(ticketMetadata.getResolvedDescription()),
+                    NO_BULK_DEFAULTS);
         initializeProducts(newTicket);
         // Point the reservation at the ticket that won, so a concurrent caller that lost the race
         // can be handed this ticket instead of finding an empty claim.
@@ -1983,6 +2012,14 @@ public class TicketServiceImpl implements TicketService {
           "Failed to create or get tickets for dedupeKey: " + ticketMetadata.getDedupeKey(), e);
       throw e;
     }
+  }
+
+  /**
+   * Strips line breaks from a caller-supplied value before it is logged, so the value cannot forge
+   * a log line of its own.
+   */
+  private static String forLog(String value) {
+    return value == null ? null : value.replaceAll("[\r\n]", "_");
   }
 
   /**
@@ -2015,7 +2052,7 @@ public class TicketServiceImpl implements TicketService {
     if (winningTicketId.isEmpty()) {
       logger.info(
           "Work for ARTG ID "
-              + artgId
+              + forLog(artgId)
               + " is claimed but its ticket is not recorded yet — proceeding");
       return Optional.empty();
     }
@@ -2023,7 +2060,7 @@ public class TicketServiceImpl implements TicketService {
         "Reusing ticket "
             + winningTicketId.get()
             + " for ARTG ID "
-            + artgId
+            + forLog(artgId)
             + " — another caller already created it");
     return ticketRepository.findById(winningTicketId.get());
   }
@@ -2379,15 +2416,21 @@ public class TicketServiceImpl implements TicketService {
     List<Ticket> tickets =
         ticketRepository.findByAdditionalFieldValueIds(
             request.getAdditionalFieldTypeName(), request.getFieldValues());
+    // Issue #1959: a batch may carry no requestors at all — it can be submitted for its priority,
+    // due date or comment alone — so guard the lookup rather than passing a null list down.
     List<ExternalRequestor> externalRequestors =
-        externalRequestorRepository.findByNameIn(request.getExternalRequestors());
+        request.getExternalRequestors() == null || request.getExternalRequestors().isEmpty()
+            ? List.of()
+            : externalRequestorRepository.findByNameIn(request.getExternalRequestors());
+    BulkTicketDefaults defaults = resolveBulkTicketDefaults(request);
 
     if (request.getAdditionalFieldTypeName().equalsIgnoreCase(ARTGID)) {
       Set<String> newArtgIds =
           findNewAdditionalFieldValues(
               tickets, request.getFieldValues(), request.getAdditionalFieldTypeName());
       try {
-        BulkProcessArtgIdsResult result = parallelizeProcessArtgId(newArtgIds, externalRequestors);
+        BulkProcessArtgIdsResult result =
+            parallelizeProcessArtgId(newArtgIds, externalRequestors, defaults);
         createdTickets.addAll(result.getCreatedTickets());
         skippedAdditionalFieldValues.addAll(result.getFailedItems().keySet());
       } catch (InterruptedException e) {
@@ -2414,12 +2457,19 @@ public class TicketServiceImpl implements TicketService {
                     .anyMatch(ter -> ter.getExternalRequestor().getId().equals(er.getId()));
             if (!alreadyLinked) {
               TicketExternalRequestor ter =
-                  TicketExternalRequestor.builder().ticket(ticket).externalRequestor(er).build();
+                  TicketExternalRequestor.builder()
+                      .ticket(ticket)
+                      .externalRequestor(er)
+                      .dateRequested(defaults.dateRequestedOrToday(businessZoneId))
+                      .build();
               ticket.getTicketExternalRequestors().add(ter);
             }
           });
+      applyBulkDefaultsToExistingTicket(ticket, defaults);
       updatedTickets.add(ticketRepository.save(ticket));
     }
+
+    addBulkComment(defaults, createdTickets, updatedTickets);
 
     return new BulkAddExternalRequestorsResponse(
         updatedTickets.stream().map(ticketMapper::toBacklogDto).toList(),
@@ -2427,15 +2477,96 @@ public class TicketServiceImpl implements TicketService {
         skippedAdditionalFieldValues);
   }
 
+  /**
+   * The metadata a bulk import stamps across its whole batch (issue #1959). Every field is optional
+   * — a batch may carry only the ARTG IDs.
+   */
+  // Package-private rather than private: it appears in the signature of the public
+  // parallelizeProcessArtgId/processArtgIdAsync, which Spring's CGLIB proxy has to override.
+  record BulkTicketDefaults(
+      LocalDate dateRequested, PriorityBucket priorityBucket, LocalDate dueDate, String comment) {
+
+    /**
+     * The request date, or today when the caller did not supply one.
+     *
+     * @param zoneId the zone whose calendar day counts as today
+     */
+    LocalDate dateRequestedOrToday(ZoneId zoneId) {
+      return dateRequested != null ? dateRequested : LocalDate.now(zoneId);
+    }
+
+    boolean hasComment() {
+      return comment != null && !comment.isBlank();
+    }
+  }
+
+  private BulkTicketDefaults resolveBulkTicketDefaults(BulkAddExternalRequestorsRequest request) {
+    PriorityBucket priorityBucket =
+        request.getPriorityBucketName() == null
+            ? null
+            : priorityBucketRepository
+                .findByName(request.getPriorityBucketName())
+                .orElseThrow(
+                    () ->
+                        new ResourceNotFoundProblem(
+                            String.format(
+                                "Priority bucket '%s' not found",
+                                request.getPriorityBucketName())));
+    return new BulkTicketDefaults(
+        request.getDateRequested(), priorityBucket, request.getDueDate(), request.getComment());
+  }
+
+  /**
+   * Applies the batch's priority and due date to a ticket that already existed for one of the
+   * imported values.
+   *
+   * <p>The priority only ever fills a blank, so a batch never overrides triage someone has already
+   * done. The due date is the opposite: it is a field the author was looking at and could edit when
+   * they submitted the batch, so an explicit one wins. With no explicit due date the calculation
+   * from issue #1949 fills a blank one, if the ticket now has a priority to derive it from.
+   */
+  private void applyBulkDefaultsToExistingTicket(Ticket ticket, BulkTicketDefaults defaults) {
+    if (defaults.priorityBucket() != null && ticket.getPriorityBucket() == null) {
+      ticket.setPriorityBucket(defaults.priorityBucket());
+    }
+    if (defaults.dueDate() != null) {
+      ticket.setDueDate(defaults.dueDate());
+    } else {
+      ticketDueDateService.applyDueDateIfAbsent(ticket);
+    }
+  }
+
+  /** Adds the batch's single comment to every ticket it created or updated. */
+  private void addBulkComment(
+      BulkTicketDefaults defaults, List<Ticket> createdTickets, List<Ticket> updatedTickets) {
+    if (!defaults.hasComment()) {
+      return;
+    }
+    List<Comment> comments =
+        Stream.concat(createdTickets.stream(), updatedTickets.stream())
+            .map(
+                ticket -> {
+                  Comment comment = new Comment();
+                  comment.setTicket(ticket);
+                  comment.setText(defaults.comment());
+                  return comment;
+                })
+            .toList();
+    commentRepository.saveAll(comments);
+  }
+
   public BulkProcessArtgIdsResult parallelizeProcessArtgId(
-      Set<String> newArtgIds, List<ExternalRequestor> externalRequestorList)
+      Set<String> newArtgIds,
+      List<ExternalRequestor> externalRequestorList,
+      BulkTicketDefaults defaults)
       throws InterruptedException, ExecutionException {
 
     Map<String, CompletableFuture<Ticket>> futureMap =
         newArtgIds.stream()
             .collect(
                 Collectors.toMap(
-                    artgId -> artgId, artgId -> processArtgIdAsync(artgId, externalRequestorList)));
+                    artgId -> artgId,
+                    artgId -> processArtgIdAsync(artgId, externalRequestorList, defaults)));
 
     List<Ticket> createdTickets = new ArrayList<>();
     Map<String, Throwable> failedItems = new ConcurrentHashMap<>();
@@ -2456,17 +2587,18 @@ public class TicketServiceImpl implements TicketService {
 
   @Async
   public CompletableFuture<Ticket> processArtgIdAsync(
-      String artgId, List<ExternalRequestor> externalRequestorList) {
-    // No caller-supplied dates on the bulk path — each association is stamped with the current
-    // date.
+      String artgId, List<ExternalRequestor> externalRequestorList, BulkTicketDefaults defaults) {
+    // Issue #1959: every association in the batch is stamped with the batch's request date, which
+    // falls back to today when the import did not supply one.
     List<ResolvedExternalRequestor> resolved =
         externalRequestorList == null
             ? null
             : externalRequestorList.stream()
-                .map(er -> new ResolvedExternalRequestor(er, null))
+                .map(er -> new ResolvedExternalRequestor(er, defaults.dateRequested()))
                 .toList();
     return CompletableFuture.completedFuture(
-        composeViaSubmissionGateway(Long.parseLong(artgId), resolved, null, Optional.empty()));
+        composeViaSubmissionGateway(
+            Long.parseLong(artgId), resolved, null, Optional.empty(), defaults));
   }
 
   /**
@@ -2480,7 +2612,8 @@ public class TicketServiceImpl implements TicketService {
       Long artgId,
       List<ResolvedExternalRequestor> externalRequestorList,
       List<Label> labels,
-      Optional<String> ammendDescription) {
+      Optional<String> ammendDescription,
+      BulkTicketDefaults defaults) {
 
     TicketMetadata composed = submissionGatewayComposer.getComposedContent(artgId);
 
@@ -2512,7 +2645,27 @@ public class TicketServiceImpl implements TicketService {
                       .ifPresent(mergedLabels::add));
     }
 
-    return createNewTicket(composed, externalRequestorList, mergedLabels, artgId.toString());
+    return createNewTicket(
+        composed, externalRequestorList, mergedLabels, artgId.toString(), defaults);
+  }
+
+  /**
+   * Puts the batch's priority and due date on a DTO about to become a new ticket (issue #1959).
+   *
+   * <p>Setting them here rather than after the save lets {@code addEntitysToTicket} do the work in
+   * the order it already establishes: the external requestors are copied across first, then {@code
+   * addPriorityToTicket} resolves the bucket by name and runs the issue #1949 calculation. A due
+   * date set here therefore stands, and a blank one is derived from the priority and the earliest
+   * requested date.
+   */
+  private void applyBulkDefaultsToNewTicket(TicketDto ticketDto, BulkTicketDefaults defaults) {
+    if (defaults.priorityBucket() != null) {
+      ticketDto.setPriorityBucket(
+          PriorityBucketDto.builder().name(defaults.priorityBucket().getName()).build());
+    }
+    if (defaults.dueDate() != null) {
+      ticketDto.setDueDate(defaults.dueDate());
+    }
   }
 
   /** Ensures the DTO carries a non-null requestor set with any null entries dropped. */

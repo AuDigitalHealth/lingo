@@ -18,13 +18,18 @@ package au.gov.digitalhealth.tickets.controllers;
 import static com.github.tomakehurst.wiremock.client.WireMock.configureFor;
 
 import au.gov.digitalhealth.lingo.config.SergioMockConfig;
+import au.gov.digitalhealth.lingo.config.SubmissionGatewayMockConfig;
 import au.gov.digitalhealth.tickets.AdditionalFieldValueDto;
+import au.gov.digitalhealth.tickets.CommentDto;
 import au.gov.digitalhealth.tickets.JsonFieldDto;
+import au.gov.digitalhealth.tickets.TicketBacklogDto;
 import au.gov.digitalhealth.tickets.TicketDto;
 import au.gov.digitalhealth.tickets.TicketDtoExtended;
 import au.gov.digitalhealth.tickets.TicketMinimalDto;
 import au.gov.digitalhealth.tickets.TicketTestBaseContainer;
 import au.gov.digitalhealth.tickets.helper.AdditionalFieldUtils;
+import au.gov.digitalhealth.tickets.helper.BulkAddExternalRequestorsRequest;
+import au.gov.digitalhealth.tickets.helper.BulkAddExternalRequestorsResponse;
 import au.gov.digitalhealth.tickets.helper.ExternalRequestorRequest;
 import au.gov.digitalhealth.tickets.helper.JsonReader;
 import au.gov.digitalhealth.tickets.helper.SearchCondition;
@@ -46,6 +51,8 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.github.tomakehurst.wiremock.WireMockServer;
 import io.restassured.http.ContentType;
 import java.time.LocalDate;
+import java.time.ZoneId;
+import java.time.temporal.TemporalAdjusters;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -67,11 +74,28 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
   @Autowired private LabelRepository labelRepository;
   @Autowired private TicketServiceImpl ticketService;
 
+  /**
+   * The zone the backend resolves "today" in, from {@code snomio.timezone}. Injected rather than
+   * hardcoded so these assertions follow a deployment that reconfigures it.
+   *
+   * <p>Any assertion comparing against a date the backend derived from its own clock has to use
+   * this, not a bare {@code LocalDate.now()}: the build agent runs in UTC, so for the ten hours a
+   * day that Brisbane is already on the next date, the two disagree and the test fails by exactly
+   * one day.
+   */
+  @Autowired private ZoneId businessZoneId;
+
   @DynamicPropertySource
   public static void dynamicProperties(DynamicPropertyRegistry registry) {
     WireMockServer sergioMockServer = SergioMockConfig.wireMockServer();
     int wireMockPort = sergioMockServer.port();
     registry.add("sergio.base.url", () -> "http://localhost:" + wireMockPort);
+    // The submission gateway shares the WireMock server: a ticket created by ARTG ID is composed
+    // there, so without these the bulk import tests would call an unconfigured gateway.
+    registry.add("submissiongateway.base.url", () -> "http://localhost:" + wireMockPort);
+    registry.add(
+        "submissiongateway.oauth2.token-uri",
+        () -> "http://localhost:" + wireMockPort + SubmissionGatewayMockConfig.TOKEN_PATH);
     configureFor("localhost", wireMockPort);
     System.setProperty("sergio.base.url", "http://localhost:" + wireMockPort);
   }
@@ -571,6 +595,194 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
             .findAny()
             .orElseThrow()
             .dateRequested());
+  }
+
+  /**
+   * Issue #1959: a bulk import stamps its requester, request date, priority, due date and comment
+   * across every ticket it creates.
+   */
+  @Test
+  void testBulkAddExternalRequestorsAppliesBatchMetadataToCreatedTickets() {
+    ensureExternalRequestorExists("TGA", "TGA", "primary");
+    LocalDate dateRequested = LocalDate.now().minusDays(10);
+    List<String> artgIds = List.of("551001", "551002");
+    artgIds.forEach(this::stubComposedContentForArtgId);
+
+    BulkAddExternalRequestorsResponse response =
+        bulkAddExternalRequestors(
+            BulkAddExternalRequestorsRequest.builder()
+                .additionalFieldTypeName("ARTGID")
+                .fieldValues(artgIds)
+                .externalRequestors(List.of("TGA"))
+                .dateRequested(dateRequested)
+                .priorityBucketName("2")
+                .comment("https://jira.example.org/browse/TS-1959")
+                .build());
+
+    Assertions.assertEquals(2, response.getCreatedTickets().size());
+    Assertions.assertTrue(response.getUpdatedTickets().isEmpty());
+    Assertions.assertTrue(response.getSkippedAdditionalFieldValues().isEmpty());
+
+    for (TicketBacklogDto created : response.getCreatedTickets()) {
+      Assertions.assertEquals("2", created.getPriorityBucket().getName());
+      // Priority 2 is due at the end of the month after the request date the batch supplied.
+      //
+      // Priority 2 rather than 1 because 1 follows the release calendar (#1949), so the date it
+      // derives depends on which iterations happen to exist in the container when this test runs.
+      // The calendar rule has its own coverage in TicketDueDateServiceTest, against a mocked
+      // repository; what this test is for is that the batch's metadata reaches the ticket at all.
+      Assertions.assertEquals(
+          dateRequested.plusMonths(1).with(TemporalAdjusters.lastDayOfMonth()),
+          created.getDueDate());
+      Assertions.assertEquals(
+          dateRequested,
+          created.getExternalRequestors().stream()
+              .filter(requestor -> requestor.name().equals("TGA"))
+              .findAny()
+              .orElseThrow()
+              .dateRequested());
+
+      TicketDtoExtended ticket = ticketService.findTicket(created.getId());
+      Assertions.assertTrue(
+          ticket.getComments().stream()
+              .anyMatch(
+                  comment -> comment.getText().equals("https://jira.example.org/browse/TS-1959")));
+    }
+  }
+
+  /**
+   * Issue #1959: on an ARTG ID that already has a ticket, the batch priority only fills a blank so
+   * triage is never clobbered, while an explicit due date is what the author saw and so wins.
+   */
+  @Test
+  void testBulkAddExternalRequestorsLeavesAnExistingPriorityAloneButAppliesAnExplicitDueDate() {
+    ensureExternalRequestorExists("TGA", "TGA", "primary");
+    String artgId = "551003";
+    stubComposedContentForArtgId(artgId);
+
+    BulkAddExternalRequestorsResponse firstResponse =
+        bulkAddExternalRequestors(
+            BulkAddExternalRequestorsRequest.builder()
+                .additionalFieldTypeName("ARTGID")
+                .fieldValues(List.of(artgId))
+                .externalRequestors(List.of("TGA"))
+                .dateRequested(LocalDate.now().minusDays(3))
+                .priorityBucketName("2")
+                .build());
+
+    Assertions.assertEquals(1, firstResponse.getCreatedTickets().size());
+    Long ticketId = firstResponse.getCreatedTickets().get(0).getId();
+    // Priority 2 is one month rounded to the end of the month (V1_43), not the 60 day offset
+    // V1_42 first seeded it with.
+    Assertions.assertEquals(
+        LocalDate.now().minusDays(3).plusMonths(1).with(TemporalAdjusters.lastDayOfMonth()),
+        firstResponse.getCreatedTickets().get(0).getDueDate());
+
+    LocalDate explicitDueDate = LocalDate.now().plusDays(7);
+    BulkAddExternalRequestorsResponse secondResponse =
+        bulkAddExternalRequestors(
+            BulkAddExternalRequestorsRequest.builder()
+                .additionalFieldTypeName("ARTGID")
+                .fieldValues(List.of(artgId))
+                .externalRequestors(List.of("TGA"))
+                .priorityBucketName("1")
+                .dueDate(explicitDueDate)
+                .comment("second pass")
+                .build());
+
+    Assertions.assertTrue(secondResponse.getCreatedTickets().isEmpty());
+    Assertions.assertEquals(1, secondResponse.getUpdatedTickets().size());
+
+    TicketBacklogDto updated = secondResponse.getUpdatedTickets().get(0);
+    Assertions.assertEquals(ticketId, updated.getId());
+    Assertions.assertEquals("2", updated.getPriorityBucket().getName());
+    Assertions.assertEquals(explicitDueDate, updated.getDueDate());
+    Assertions.assertTrue(
+        ticketService.findTicket(ticketId).getComments().stream()
+            .anyMatch(comment -> comment.getText().equals("second pass")));
+  }
+
+  /**
+   * Issue #1959: every field but the values is optional, and an omitted request date means today.
+   */
+  @Test
+  void testBulkAddExternalRequestorsWithNoMetadataDefaultsTheRequestDateToToday() {
+    ensureExternalRequestorExists("TGA", "TGA", "primary");
+    String artgId = "551004";
+    stubComposedContentForArtgId(artgId);
+
+    BulkAddExternalRequestorsResponse response =
+        bulkAddExternalRequestors(
+            BulkAddExternalRequestorsRequest.builder()
+                .additionalFieldTypeName("ARTGID")
+                .fieldValues(List.of(artgId))
+                .externalRequestors(List.of("TGA"))
+                .build());
+
+    Assertions.assertEquals(1, response.getCreatedTickets().size());
+    TicketBacklogDto created = response.getCreatedTickets().get(0);
+    Assertions.assertEquals(
+        LocalDate.now(businessZoneId),
+        created.getExternalRequestors().stream()
+            .filter(requestor -> requestor.name().equals("TGA"))
+            .findAny()
+            .orElseThrow()
+            .dateRequested());
+    // No priority means no SLA to measure against, so no due date is derived.
+    Assertions.assertNull(created.getPriorityBucket());
+    Assertions.assertNull(created.getDueDate());
+    List<CommentDto> comments = ticketService.findTicket(created.getId()).getComments();
+    Assertions.assertTrue(comments == null || comments.isEmpty());
+  }
+
+  /**
+   * A batch with only values and no requestors at all still runs — the screen no longer makes any
+   * of the metadata mandatory.
+   */
+  @Test
+  void testBulkAddExternalRequestorsWithNoRequestorsStillAppliesThePriority() {
+    String artgId = "551005";
+    stubComposedContentForArtgId(artgId);
+
+    BulkAddExternalRequestorsResponse response =
+        bulkAddExternalRequestors(
+            BulkAddExternalRequestorsRequest.builder()
+                .additionalFieldTypeName("ARTGID")
+                .fieldValues(List.of(artgId))
+                .dateRequested(LocalDate.now().minusDays(1))
+                .priorityBucketName("3")
+                .build());
+
+    Assertions.assertEquals(1, response.getCreatedTickets().size());
+    TicketBacklogDto created = response.getCreatedTickets().get(0);
+    Assertions.assertEquals("3", created.getPriorityBucket().getName());
+    Assertions.assertTrue(
+        created.getExternalRequestors() == null || created.getExternalRequestors().isEmpty());
+    // With no requestor to carry a date the calculation falls back to the ticket's created date.
+    Assertions.assertEquals(LocalDate.now(businessZoneId).plusDays(180), created.getDueDate());
+  }
+
+  private BulkAddExternalRequestorsResponse bulkAddExternalRequestors(
+      BulkAddExternalRequestorsRequest request) {
+    return withAuth()
+        .contentType(ContentType.JSON)
+        .when()
+        .body(request)
+        .post(this.getSnomioLocation() + "/api/tickets/bulkAddExternalRequestors")
+        .then()
+        .statusCode(201)
+        .extract()
+        .as(BulkAddExternalRequestorsResponse.class);
+  }
+
+  /**
+   * Serves composed content for an ARTG ID from the stubbed submission gateway, which is where a
+   * bulk import gets a new ticket's content. Each test owns its own IDs, so none depends on the
+   * order the tests in this class happen to run in.
+   */
+  private void stubComposedContentForArtgId(String artgId) {
+    SubmissionGatewayMockConfig.stubToken();
+    SubmissionGatewayMockConfig.stubComposedContent(Long.valueOf(artgId));
   }
 
   private void ensureExternalRequestorExists(String name, String description, String displayColor) {

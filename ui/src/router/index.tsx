@@ -21,6 +21,7 @@ import Login from '../pages/auth/Login';
 import SettingsRoutes from './SettingsRoutes';
 import { ReleaseSettings } from '../pages/settings/ReleaseSettings.tsx';
 import { LabelsSettings } from '../pages/settings/LabelsSettings.tsx';
+import { PrioritySettings } from '../pages/settings/PrioritySettings.tsx';
 import UserDefinedTables from '../pages/tickets/UserDefinedTables.tsx';
 import { StyledSnackbar } from '../components/styled/StyledSnackbar.tsx';
 
@@ -170,6 +171,10 @@ export const browserRouter = createBrowserRouter(
           <Route
             path="/dashboard/settings/label"
             element={<LabelsSettings />}
+          />
+          <Route
+            path="/dashboard/settings/priority"
+            element={<PrioritySettings />}
           />
           <Route
             path="/dashboard/settings/release"

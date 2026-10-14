@@ -124,10 +124,33 @@ export interface Schedule extends VersionedEntity {
   grouping: number;
 }
 
+/** How a priority turns a ticket's requested date into a due date. */
+export type DueDateRule = 'OFFSET' | 'CURRENT_RELEASE_END';
+
+/** The unit a priority's SLA offset is counted in. */
+export type SlaOffsetUnit = 'DAYS' | 'WEEKS' | 'MONTHS';
+
+/** How the offset date is snapped once the offset has been added. */
+export type SlaRounding = 'NONE' | 'END_OF_MONTH';
+
 export interface PriorityBucket extends VersionedEntity {
   name: string;
   description: string;
   orderIndex: number;
+  /**
+   * Which rule derives the due date. `CURRENT_RELEASE_END` dues the ticket when the release the
+   * request landed in ships, and uses the offset below only when the request falls outside every
+   * release window.
+   */
+  dueDateRule?: DueDateRule;
+  /**
+   * SLA offset counted in `slaOffsetUnit`. The backend derives a ticket's due date from its
+   * requested date plus this offset when a priority is selected and the ticket has no due date
+   * yet. Blank opts the priority out of due date calculation.
+   */
+  slaOffset?: number;
+  slaOffsetUnit?: SlaOffsetUnit;
+  slaRounding?: SlaRounding;
 }
 
 export interface TicketAssociation extends VersionedEntity {
@@ -178,12 +201,36 @@ export interface BulkAddExternalRequestorRequest {
   additionalFieldTypeName?: string;
   fieldValues: string[];
   externalRequestors: string[];
+  /** Date the batch was requested, as YYYY-MM-DD. Omitted means today. */
+  dateRequested?: string;
+  /** Name of the priority bucket to apply across the batch. */
+  priorityBucketName?: string;
+  /**
+   * Due date to apply across the batch, as YYYY-MM-DD. Pre-filled on the bulk screen from the
+   * request date plus the priority's slaDays, and editable. Omitted lets the backend derive it.
+   */
+  dueDate?: string;
+  /** A single comment added to every ticket in the batch. */
+  comment?: string;
 }
 
 export interface BulkAddExternalRequestorResponse {
   updatedTickets: Ticket[];
   createdTickets: Ticket[];
   skippedAdditionalFieldValues: string[];
+}
+
+/** The editable fields of a priority, as sent by the priority settings page. */
+export interface PriorityBucketDto {
+  name: string;
+  description: string;
+  dueDateRule?: DueDateRule;
+  /** Blank opts the priority out of due date calculation. */
+  slaOffset?: number | null;
+  slaOffsetUnit?: SlaOffsetUnit;
+  slaRounding?: SlaRounding;
+  orderIndex?: number;
+  id?: number;
 }
 
 export interface LabelTypeDto {

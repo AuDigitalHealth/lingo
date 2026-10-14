@@ -3,6 +3,7 @@ import TicketsService from '../../api/TicketsService';
 import { queryOptions, useMutation, useQuery } from '@tanstack/react-query';
 import {
   externalProcessesQueryKey,
+  priorityBucketsKey,
   ticketExternalRequestors,
   ticketIterationsKey,
   ticketLabelsKey,
@@ -137,7 +138,7 @@ export function useAllIterations() {
 
 export function useAllPriorityBuckets() {
   const { isLoading, data } = useQuery({
-    queryKey: ['priority-buckets'],
+    queryKey: [priorityBucketsKey],
     queryFn: () => {
       return TicketsService.getAllPriorityBuckets();
     },

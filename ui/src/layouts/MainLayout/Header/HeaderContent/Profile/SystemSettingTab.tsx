@@ -47,15 +47,33 @@ const SystemSettingsTab = () => {
         </ListItemButton>
       </Link>
       <Link
+        to={'/dashboard/settings/priority'}
+        style={{ textDecoration: 'none', color: 'inherit' }}
+        key={'settings-priority'}
+      >
+        <ListItemButton
+          selected={selectedIndex === 1}
+          onClick={(event: React.MouseEvent<HTMLDivElement>) =>
+            handleListItemClick(event, 1)
+          }
+          data-testid="profile-card-settings-tab-priorities"
+        >
+          <ListItemIcon>
+            <QuestionCircleOutlined />
+          </ListItemIcon>
+          <ListItemText primary="Edit Priorities" />
+        </ListItemButton>
+      </Link>
+      <Link
         to={'/dashboard/settings/release'}
         style={{ textDecoration: 'none', color: 'inherit' }}
         key={'settings-release'}
       >
         <ListItemButton
           data-testid="profile-card-settings-tab-releases"
-          selected={selectedIndex === 1}
+          selected={selectedIndex === 2}
           onClick={(event: React.MouseEvent<HTMLDivElement>) =>
-            handleListItemClick(event, 1)
+            handleListItemClick(event, 2)
           }
         >
           <ListItemIcon>
@@ -70,9 +88,9 @@ const SystemSettingsTab = () => {
         key={'settings-external-requestors'}
       >
         <ListItemButton
-          selected={selectedIndex === 2}
+          selected={selectedIndex === 3}
           onClick={(event: React.MouseEvent<HTMLDivElement>) =>
-            handleListItemClick(event, 2)
+            handleListItemClick(event, 3)
           }
           data-testid="profile-card-settings-tab-external-requestors"
         >
@@ -88,9 +106,9 @@ const SystemSettingsTab = () => {
         key={'settings-filters'}
       >
         <ListItemButton
-          selected={selectedIndex === 3}
+          selected={selectedIndex === 4}
           onClick={(event: React.MouseEvent<HTMLDivElement>) =>
-            handleListItemClick(event, 3)
+            handleListItemClick(event, 4)
           }
           data-testid="profile-card-settings-tab-filters"
         >
@@ -103,12 +121,12 @@ const SystemSettingsTab = () => {
       <Link
         to={'/dashboard/settings/externalProcesses'}
         style={{ textDecoration: 'none', color: 'inherit' }}
-        key={'settings-filters'}
+        key={'settings-external-processes'}
       >
         <ListItemButton
-          selected={selectedIndex === 4}
+          selected={selectedIndex === 5}
           onClick={(event: React.MouseEvent<HTMLDivElement>) =>
-            handleListItemClick(event, 4)
+            handleListItemClick(event, 5)
           }
           data-testid="profile-card-external-process-tab-filters"
         >
@@ -124,9 +142,9 @@ const SystemSettingsTab = () => {
         key={'synonym-config'}
       >
         <ListItemButton
-          selected={selectedIndex === 4}
+          selected={selectedIndex === 6}
           onClick={(event: React.MouseEvent<HTMLDivElement>) =>
-            handleListItemClick(event, 4)
+            handleListItemClick(event, 6)
           }
           data-testid="profile-card-external-process-tab-filters"
         >

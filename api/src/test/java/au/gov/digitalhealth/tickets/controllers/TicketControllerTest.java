@@ -21,6 +21,7 @@ import au.gov.digitalhealth.tickets.IterationDto;
 import au.gov.digitalhealth.tickets.LabelDto;
 import au.gov.digitalhealth.tickets.PriorityBucketDto;
 import au.gov.digitalhealth.tickets.StateDto;
+import au.gov.digitalhealth.tickets.TicketBacklogDto;
 import au.gov.digitalhealth.tickets.TicketDto;
 import au.gov.digitalhealth.tickets.TicketDtoExtended;
 import au.gov.digitalhealth.tickets.TicketTestBaseLocal;
@@ -41,6 +42,8 @@ import au.gov.digitalhealth.tickets.repository.StateRepository;
 import au.gov.digitalhealth.tickets.repository.TicketTypeRepository;
 import io.restassured.http.ContentType;
 import java.time.Instant;
+import java.time.LocalDate;
+import java.time.ZoneId;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -366,5 +369,128 @@ class TicketControllerTest extends TicketTestBaseLocal {
         .statusCode(201)
         .extract()
         .as(Schedule.class);
+  }
+
+  // ---------------------------------------------------------------------------
+  // Bulk edit derives the due date too (issue #1949, AC3)
+  // ---------------------------------------------------------------------------
+
+  @Test
+  void bulkEditRecalculatesTheDueDateForEveryTicket() {
+    TicketDto first = createTicket();
+    TicketDto second = createTicket();
+
+    PriorityBucketDto asap =
+        PriorityBucketDto.builder()
+            .id(priorityBucketRepository.findByName("asap").orElseThrow().getId())
+            .name("asap")
+            .build();
+
+    List<TicketBacklogDto> payload = List.of(backlogDto(first, asap), backlogDto(second, asap));
+
+    List<?> updated =
+        withAuth()
+            .contentType(ContentType.JSON)
+            .when()
+            .body(payload)
+            .put(this.getSnomioLocation() + "/api/tickets/bulk")
+            .then()
+            .statusCode(200)
+            .extract()
+            .as(List.class);
+
+    Assertions.assertEquals(2, updated.size());
+
+    // Neither ticket has an external requestor, so the SLA runs from the created date, which for a
+    // ticket created moments ago is today in Brisbane time.
+    LocalDate expected = LocalDate.now(ZoneId.of("Australia/Brisbane")).plusDays(30);
+    for (TicketDto ticket : List.of(first, second)) {
+      Assertions.assertEquals(expected, reloadTicket(ticket).getDueDate());
+    }
+  }
+
+  @Test
+  void creatingATicketWithAPriorityDerivesTheDueDate() {
+    // POST /api/tickets accepts a full TicketDto, so a client can create a ticket that already
+    // carries a priority. That path runs through addPriorityToTicket like every other, so the
+    // #1949 calculation applies on create too.
+    PriorityBucketDto asap =
+        PriorityBucketDto.builder()
+            .id(priorityBucketRepository.findByName("asap").orElseThrow().getId())
+            .name("asap")
+            .build();
+
+    TicketDto created = createTicketWith(asap, null);
+
+    // No external requestor, so the SLA runs from the created date — today in Brisbane time.
+    LocalDate expected = LocalDate.now(ZoneId.of("Australia/Brisbane")).plusDays(30);
+    Assertions.assertEquals(expected, reloadTicket(created).getDueDate());
+  }
+
+  @Test
+  void creatingATicketWithAPriorityKeepsADueDateTheCallerSupplied() {
+    // The calculation only ever fills a blank due date. A new ticket starts blank, so the caller's
+    // date has to be carried across before the priority is applied or it would be lost.
+    PriorityBucketDto asap =
+        PriorityBucketDto.builder()
+            .id(priorityBucketRepository.findByName("asap").orElseThrow().getId())
+            .name("asap")
+            .build();
+
+    LocalDate supplied = LocalDate.of(2026, 12, 25);
+    TicketDto created = createTicketWith(asap, supplied);
+
+    Assertions.assertEquals(supplied, reloadTicket(created).getDueDate());
+  }
+
+  @Test
+  void creatingATicketWithNoPriorityLeavesTheDueDateBlank() {
+    Assertions.assertNull(reloadTicket(createTicketWith(null, null)).getDueDate());
+  }
+
+  private TicketDto createTicketWith(PriorityBucketDto priorityBucket, LocalDate dueDate) {
+    TicketDto ticket =
+        TicketDto.builder()
+            .createdBy("cgillespie")
+            .title(TICKET_TITLE)
+            .description(TICKET_DESC)
+            .labels(null)
+            .externalRequestors(null)
+            .state(null)
+            .ticketType(null)
+            .priorityBucket(priorityBucket)
+            .dueDate(dueDate)
+            .created(Instant.now())
+            .build();
+
+    return withAuth()
+        .contentType(ContentType.JSON)
+        .when()
+        .body(ticket)
+        .post(this.getSnomioLocation() + "/api/tickets")
+        .then()
+        .statusCode(200)
+        .extract()
+        .as(TicketDto.class);
+  }
+
+  private TicketDtoExtended reloadTicket(TicketDto ticket) {
+    return withAuth()
+        .when()
+        .get(this.getSnomioLocation() + "/api/tickets/" + ticket.getId())
+        .then()
+        .statusCode(200)
+        .extract()
+        .as(TicketDtoExtended.class);
+  }
+
+  private TicketBacklogDto backlogDto(TicketDto ticket, PriorityBucketDto priorityBucket) {
+    TicketBacklogDto dto = new TicketBacklogDto();
+    dto.setId(ticket.getId());
+    dto.setTitle(ticket.getTitle());
+    dto.setTicketNumber(ticket.getTicketNumber());
+    dto.setDescription(ticket.getDescription());
+    dto.setPriorityBucket(priorityBucket);
+    return dto;
   }
 }

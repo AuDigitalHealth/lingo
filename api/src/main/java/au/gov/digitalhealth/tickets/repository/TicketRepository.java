@@ -17,6 +17,7 @@ package au.gov.digitalhealth.tickets.repository;
 
 import au.gov.digitalhealth.tickets.models.Iteration;
 import au.gov.digitalhealth.tickets.models.Label;
+import au.gov.digitalhealth.tickets.models.PriorityBucket;
 import au.gov.digitalhealth.tickets.models.State;
 import au.gov.digitalhealth.tickets.models.Ticket;
 import au.gov.digitalhealth.tickets.models.TicketType;
@@ -39,6 +40,9 @@ public interface TicketRepository
 
   @EntityGraph(value = "Ticket.backlogSearch", type = EntityGraphType.LOAD)
   Page<Ticket> findAll(Predicate predicate, Pageable pageable);
+
+  /** Guards deletion of a priority that tickets are still assigned to. */
+  boolean existsByPriorityBucket(PriorityBucket priorityBucket);
 
   @EntityGraph(value = "Ticket.backlogSearch", type = EntityGraph.EntityGraphType.FETCH)
   // This does not guarantee the order of results in the IN clause are in the same order as they

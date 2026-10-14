@@ -185,7 +185,10 @@ public class DbInitializer {
     LocalDateTime localDateTime2 = localDate2.atStartOfDay();
     Instant startOfSept = localDateTime2.toInstant(ZoneOffset.of("+10:00"));
 
-    LocalDate localDate3 = LocalDate.parse("2023-08-31");
+    // 2023-09-30, not the 2023-08-31 this used to hold. That copy-paste gave September Release an
+    // end date before its start date, which nothing read until issue #1949 made the release window
+    // decide a ticket's due date; an inverted window silently covers no day at all.
+    LocalDate localDate3 = LocalDate.parse("2023-09-30");
     LocalDateTime localDateTime4 = localDate3.atStartOfDay();
     Instant endOfSept = localDateTime4.toInstant(ZoneOffset.of("+10:00"));
 
@@ -212,11 +215,26 @@ public class DbInitializer {
   }
 
   public void initPriorityBucket() {
+    // slaOffset mirrors production, where V1_42 seeds an SLA offset per priority and the due date
+    // is derived from it (issue #1949). "whenevs" deliberately has none, to cover a bucket that
+    // opts out of the calculation. These stay on plain day offsets — the release-calendar rule
+    // added by V1_43 is covered by tests that set up their own release window, so that the shared
+    // fixture keeps producing dates that do not move when the release calendar does.
     PriorityBucket priorityBucket0 =
-        PriorityBucket.builder().name("asap").description("do me first").orderIndex(0).build();
+        PriorityBucket.builder()
+            .name("asap")
+            .description("do me first")
+            .orderIndex(0)
+            .slaOffset(30)
+            .build();
 
     PriorityBucket priorityBucket1 =
-        PriorityBucket.builder().name("soon").description("do me soon").orderIndex(1).build();
+        PriorityBucket.builder()
+            .name("soon")
+            .description("do me soon")
+            .orderIndex(1)
+            .slaOffset(60)
+            .build();
 
     PriorityBucket priorityBucket2 =
         PriorityBucket.builder().name("whenevs").description("do me whenevs").orderIndex(2).build();

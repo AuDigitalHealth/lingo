@@ -15,12 +15,20 @@
  */
 package au.gov.digitalhealth.tickets.models;
 
+import au.gov.digitalhealth.tickets.DueDateRule;
+import au.gov.digitalhealth.tickets.SlaOffsetUnit;
+import au.gov.digitalhealth.tickets.SlaRounding;
 import jakarta.persistence.Column;
 import jakarta.persistence.Entity;
 import jakarta.persistence.EntityListeners;
+import jakarta.persistence.EnumType;
+import jakarta.persistence.Enumerated;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
 import java.util.Objects;
 import lombok.AllArgsConstructor;
+import lombok.Builder;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -46,16 +54,84 @@ import org.springframework.data.jpa.domain.support.AuditingEntityListener;
 @Cache(usage = CacheConcurrencyStrategy.READ_WRITE)
 public class PriorityBucket extends BaseAuditableEntity {
 
+  /**
+   * Mutable natural id: priorities are renameable from the settings UI. Without {@code mutable =
+   * true} Hibernate assumes the natural id never changes and leaves a stale entry behind in the
+   * natural-id cache after a rename — this entity is {@code @Cache(READ_WRITE)}, so that cache is
+   * live.
+   */
   @Column(unique = true)
-  @NaturalId
+  @NaturalId(mutable = true)
   private String name;
 
   private Integer orderIndex;
 
   private String description;
 
+  /**
+   * Which rule turns a ticket's requested date into its due date (issue #1949).
+   *
+   * <p>Never null in practice — the column carries a default and {@link #applyDefaults()} coerces
+   * the setter path — so {@code TicketDueDateService} can switch on it without a null check.
+   */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "due_date_rule", nullable = false)
+  @Builder.Default
+  private DueDateRule dueDateRule = DueDateRule.OFFSET;
+
+  /**
+   * Service-level-agreement offset for this priority, counted in {@link #slaOffsetUnit}. The
+   * ticket's due date is the requested date plus this offset, snapped by {@link #slaRounding}
+   * (issue #1949).
+   *
+   * <p>Nullable: a bucket with no offset opts out of due date calculation. Zero is a value, not an
+   * absence — zero months rounded to the end of the month means "the end of the requesting month".
+   *
+   * <p>Named {@code slaOffset} rather than {@code slaDays} because a field named for days that
+   * holds 1 to mean one month is a lie in the schema, the entity, the DTO and the form label.
+   */
+  private Integer slaOffset;
+
+  /**
+   * The unit {@link #slaOffset} is counted in. Defaulted, never null — see {@link #dueDateRule}.
+   */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "sla_offset_unit", nullable = false)
+  @Builder.Default
+  private SlaOffsetUnit slaOffsetUnit = SlaOffsetUnit.DAYS;
+
+  /** How the offset date is snapped. Defaulted, never null — see {@link #dueDateRule}. */
+  @Enumerated(EnumType.STRING)
+  @Column(name = "sla_rounding", nullable = false)
+  @Builder.Default
+  private SlaRounding slaRounding = SlaRounding.NONE;
+
+  /**
+   * Covers the write paths that copy a field across as given — a client that omits the enums, or
+   * clears them, must not write a null into a non-null column. Mirrors {@code
+   * IterationMilestoneType.defaultDisplayName}.
+   */
+  @PrePersist
+  @PreUpdate
+  private void applyDefaults() {
+    if (dueDateRule == null) {
+      dueDateRule = DueDateRule.OFFSET;
+    }
+    if (slaOffsetUnit == null) {
+      slaOffsetUnit = SlaOffsetUnit.DAYS;
+    }
+    if (slaRounding == null) {
+      slaRounding = SlaRounding.NONE;
+    }
+  }
+
   @Override
-  @SuppressWarnings("java:S6201") // Suppressed because code is direct from JPABuddy advice
+  // S6201: code is direct from JPABuddy advice. S8947 ("JPA entity classes and methods should not
+  // be final") does not apply to this pattern: the rule exists because Hibernate cannot intercept
+  // final methods on its proxy subclass, but this implementation unwraps HibernateProxy itself and
+  // compares persistent classes, so it is correct across a proxy/instance pair without being
+  // overridden. Every entity in this codebase declares equals/hashCode final for that reason.
+  @SuppressWarnings({"java:S6201", "java:S8947"})
   public final boolean equals(Object o) {
     if (this == o) return true;
     if (o == null) return false;
@@ -73,7 +149,8 @@ public class PriorityBucket extends BaseAuditableEntity {
   }
 
   @Override
-  @SuppressWarnings("java:S6201") // Suppressed because code is direct from JPABuddy advice
+  // See the note on equals above - S8947 does not apply to a proxy-aware implementation.
+  @SuppressWarnings({"java:S6201", "java:S8947"})
   public final int hashCode() {
     return this instanceof HibernateProxy
         ? ((HibernateProxy) this).getHibernateLazyInitializer().getPersistentClass().hashCode()

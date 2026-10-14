@@ -36,4 +36,22 @@ public class PriorityBucketDto extends BaseAuditableDto implements Serializable 
   private Integer orderIndex;
 
   private String description;
+
+  /**
+   * How this priority derives a due date. Null is read as {@link DueDateRule#OFFSET}, so a client
+   * that does not know about the field keeps the behaviour it had.
+   */
+  private DueDateRule dueDateRule;
+
+  /**
+   * SLA offset used to derive a ticket's due date from its requested date, counted in {@link
+   * #slaOffsetUnit}. Null opts the priority out of due date calculation.
+   */
+  private Integer slaOffset;
+
+  /** The unit {@link #slaOffset} is counted in. Null is read as {@link SlaOffsetUnit#DAYS}. */
+  private SlaOffsetUnit slaOffsetUnit;
+
+  /** How the offset date is snapped. Null is read as {@link SlaRounding#NONE}. */
+  private SlaRounding slaRounding;
 }

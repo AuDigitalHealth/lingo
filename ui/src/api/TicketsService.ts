@@ -34,6 +34,7 @@ import {
   LabelTypeDto,
   PagedTicket,
   PriorityBucket,
+  PriorityBucketDto,
   Schedule,
   State,
   SynonymConfiguration,
@@ -466,6 +467,57 @@ const TicketsService = {
   },
   async getAllPriorityBuckets(): Promise<PriorityBucket[]> {
     const response = await api.get('/api/tickets/priorityBuckets');
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+
+    return response.data as PriorityBucket[];
+  },
+  async createPriorityBucket(
+    priorityBucket: PriorityBucketDto,
+  ): Promise<PriorityBucket> {
+    const response = await api.post(
+      '/api/tickets/priorityBuckets',
+      priorityBucket,
+    );
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+
+    return response.data as PriorityBucket;
+  },
+  async updatePriorityBucket(
+    priorityBucketId: number,
+    priorityBucket: PriorityBucketDto,
+  ): Promise<PriorityBucket> {
+    const response = await api.put(
+      `/api/tickets/priorityBuckets/${priorityBucketId}`,
+      priorityBucket,
+    );
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+
+    return response.data as PriorityBucket;
+  },
+  async deletePriorityBucket(priorityBucketId: number): Promise<AxiosResponse> {
+    const response = await api.delete(
+      `/api/tickets/priorityBuckets/${priorityBucketId}`,
+    );
+    if (response.status != 204) {
+      this.handleErrors();
+    }
+
+    return response;
+  },
+  /** Sends every priority id in the intended display order. */
+  async reorderPriorityBuckets(
+    orderedIds: number[],
+  ): Promise<PriorityBucket[]> {
+    const response = await api.put(
+      '/api/tickets/priorityBuckets/order',
+      orderedIds,
+    );
     if (response.status != 200) {
       this.handleErrors();
     }

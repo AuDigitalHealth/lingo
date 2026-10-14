@@ -45,14 +45,81 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - Added the `NCTS project sync` workflow, which tells aehrc/ncts-tooling when an issue here changes so the NCTS Tooling board (aehrc project #46) picks it up straight away. CI only; the application is unchanged.
 
 ### Added
+- Selecting a priority on a ticket now fills in the due date automatically. The due date is the
+  requested date plus the SLA offset for that priority — 30 days for priority 1, 60 for 2, 180 for
+  3 and 360 for 4. The requested date is the earliest "date requested" across the ticket's external
+  requestors, falling back to the date the ticket was created when there is no external requestor
+  or none of them carry a date. A due date already on the ticket is never overwritten, so a date an
+  author set by hand stands. The offsets are held on the priority bucket rather than in code, so
+  changing an SLA is a data update rather than a release. Applies to bulk edit from the backlog as
+  well as the individual ticket form. (#1949)
+- The bulk import screen (Bulk Add External Requesters, reached from the backlog) now captures the
+  whole batch's details in one pass: a request date that defaults to today and can be set back, a
+  priority, a due date pre-filled by applying that priority's due date rule to the request date and
+  still editable, and a single bulk comment applied as a comment on every ticket in the batch — typically
+  the Terminology Support Jira link. All of these are optional, and so is the external requester, so
+  a batch of ARTG IDs on its own is still a valid import. On an ARTG ID that already has a ticket
+  the priority only fills a blank one, leaving triage already done alone, while an explicit due date
+  is applied. Bulk-added external requesters now carry the request date, which they previously did
+  not. (#1959)
+- Added an "Edit Priorities" settings page, reached from the profile menu. Priorities can now be
+  created, renamed, re-described, deleted and dragged into order from the UI, and each one's due
+  date SLA is editable there — turning on "No due date" means a ticket given that priority gets no
+  due date. Changing an SLA affects tickets given that priority from then on; tickets that already
+  carry it keep the due date they have. A priority that tickets are still assigned to cannot be
+  deleted. (#1949)
+- Added a Cypress spec for due dates derived from a priority (`PriorityDueDateSpec`): choosing a priority fills a blank due date and leaves one already set, a "No due date" priority gives none, the bulk import screen previews the due date for a day-count rule and an end-of-next-month rule, and the Edit Priorities page creates, edits and deletes a priority but refuses to delete one a ticket has. Each test makes its own priority with a known rule and removes it afterwards, so none depends on, or changes, the real priorities. The two bulk import tests that were in `BacklogSpec` moved here. Test-only change. (#1957)
 - Added a **Create New Ticket** button to both Add Ticket Association dialogs: the one on a ticket and the one on a task. It creates a ticket from a title and links it to that ticket or task in one step, so authors no longer have to go to the backlog to create the ticket first. (#1953)
 - Added Cypress tests for **Create New Ticket** in both Add Ticket Association dialogs. On a ticket, `TicketAssociationSpec` creates a ticket from the dialog and checks it is linked from the current ticket, the author stays put and the dialog closes. On a task, `TaskAssociationSpec` does the same from a stubbed task, served as assigned to the logged-in user so its Add Ticket button is enabled. Both delete the ticket they create. Test-only change. (#2037)
 
+
 ### Changed
+- A priority's due date SLA can now follow the release calendar. A priority set to "the end of the
+  release the request landed in" dues the ticket on the end date of whichever release's start/end
+  window contains the request date. Priority 1 is seeded that way; a request made outside every
+  release window, or made at a deployment whose release dates are not filled in, falls back to the
+  priority's own offset, so an unconfigured release calendar never leaves a ticket without a due
+  date. Overlapping release windows resolve to the soonest end date, and a release missing either
+  its start or its end date is skipped rather than half-read. (#1949)
+- A priority's SLA offset is now a number, a unit (days, weeks or months) and a rounding rule (none,
+  or the end of that month) rather than a plain count of days, and the settings page edits all
+  three. A day count cannot express an SLA agreed in whole calendar months: a one-month SLA on a
+  request that arrived on 16 July is due 31 July, where 30 days makes it 15 August. One month
+  rounded to the end of the month is "the end of next month"; zero months the same way is "the end
+  of the month the request arrived in". Priorities 1 and 2 are now both seeded to the end of next
+  month — priority 1 as the fallback for its release rule — and priorities 3 and 4 keep the 180 and
+  360 day offsets they had. Every other priority keeps the exact dates it produced before, since
+  the new unit and rounding default to days and no rounding. Note for API callers: `slaDays` on the
+  priority bucket is now `slaOffset`, joined by `slaOffsetUnit`, `slaRounding` and `dueDateRule`; a
+  request that omits the three new fields still behaves as it did. (#1949)
 
 ### Fixed
+- Fixed changing a ticket's priority failing with an internal server error whenever the ticket
+  already had one. Setting a priority for the first time worked; every change after it returned a
+  500. Loading a ticket that already carries a priority puts an uninitialised Hibernate proxy for
+  that priority in the session, the endpoint handed that proxy straight to Jackson, and with no
+  Hibernate module registered Jackson tried to serialise the proxy's internals and threw. The error
+  arrived after the transaction had committed, so the new priority and its due date were saved every
+  time and only the response failed — the UI reported an error over a change that had actually gone
+  through. (#1949)
+- Fixed creating a ticket through `POST /api/tickets` with both a priority and a due date losing
+  the supplied due date to the one derived from the priority. A new ticket starts blank, so the
+  caller's date was never on it for the "only fill a blank due date" rule to protect. The date is
+  now carried across before the priority is applied. Creating a ticket with a priority and no due
+  date derives one as before. (#1949)
+- Fixed creating a priority failing with a 500 (duplicate key on `priority_bucket_pkey`) on a database whose priorities came from the migrations. `V1_14` inserted the original priorities with explicit ids and never advanced the id sequence, so each new priority collided with one of them until the sequence had passed them all. Nothing created priorities from the UI before the Edit Priorities page. `V1_44` moves the sequence past the highest id in use. (#1957)
+
 
 ### Security
+- Bumped the `@tiptap/*` editor packages from 3.10.1 to 3.30.5, clearing GHSA-j95f-988m-3j2f, a
+  HIGH quadratic-ReDoS advisory against `@tiptap/core`'s default Markdown attribute parsers
+  (vulnerable from 3.7.0, first patched in 3.30.5). The comment and description editors are the
+  affected surfaces. (#1957)
+- `PUT /api/tickets/priorityBuckets/{id}` now binds its request body to `PriorityBucketDto` rather
+  than the `PriorityBucket` JPA entity, matching the create endpoint. Binding a body straight onto
+  a persistent entity lets a caller supply `id`, `version` or the audit columns. The service
+  already copied only the editable fields, so no field was actually assignable this way and the
+  accepted JSON is unchanged — the DTO carries the same field names. (#1957)
 
 ### Deprecated
 
