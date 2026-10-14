@@ -191,6 +191,20 @@ Cypress.Commands.add('interceptPostComment', () => {
   }).as('postComment');
 });
 
+Cypress.Commands.add('interceptMergeTickets', () => {
+  cy.intercept({
+    method: 'POST',
+    url: `/api/tickets/merge`,
+  }).as('mergeTickets');
+});
+
+Cypress.Commands.add('interceptMergePreview', () => {
+  cy.intercept({
+    method: 'GET',
+    url: `/api/tickets/merge/preview*`,
+  }).as('mergePreview');
+});
+
 Cypress.Commands.add('interceptDeleteComment', () => {
   cy.intercept({
     method: 'DELETE',

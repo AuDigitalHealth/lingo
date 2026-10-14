@@ -314,6 +314,11 @@ export enum AdditionalFieldTypeEnum {
 export interface Comment extends VersionedEntity {
   jiraCreated: string;
   text: string;
+  /**
+   * The ticket this comment was merged from, or absent if it was created on this ticket. Set only
+   * by a merge - the comment endpoints build from `text` alone, so it cannot be edited away.
+   */
+  mergedFromTicketNumber?: string;
 }
 
 export interface Attachment extends VersionedEntity {
@@ -324,10 +329,6 @@ export interface Attachment extends VersionedEntity {
   thumbnailLocation: string;
   length: number;
   sha256: string;
-}
-
-export interface Comment extends VersionedEntity {
-  text: string;
 }
 
 export interface TaskAssocation extends VersionedEntity {
@@ -465,4 +466,70 @@ export interface SynonymConfiguration {
 export interface SynonymConfigurationDto {
   searchString: string;
   replacementString: string;
+}
+
+export type TicketMergeFieldSource = 'RETAINED' | 'DISCARDED';
+
+export type TicketMergeBlockerType =
+  | 'PRODUCTS'
+  | 'BULK_PRODUCT_ACTIONS'
+  | 'TASK_ASSOCIATION'
+  | 'RETAINED_TICKET_CLOSED'
+  | 'DUPLICATE_ADDITIONAL_FIELD_TYPE';
+
+export interface TicketMergeBlocker {
+  type: TicketMergeBlockerType;
+  detail: string;
+  items: string[];
+}
+
+export interface TicketMergeAdditionalFieldChoice {
+  /** AdditionalFieldType id - the axis a conflict exists on, not the value id. */
+  additionalFieldTypeId: number;
+  keep: TicketMergeFieldSource;
+}
+
+export interface TicketMergeAdditionalFieldConflict {
+  additionalFieldTypeId: number;
+  additionalFieldTypeName: string;
+  additionalFieldTypeDisplayName: string;
+  retainedValueOf: string;
+  discardedValueOf: string;
+}
+
+export interface TicketMergeAssociation {
+  associationId: number;
+  otherTicketNumber: string;
+  otherTicketTitle?: string;
+  discardedIsSource: boolean;
+}
+
+/** Body of POST /api/tickets/merge. */
+export interface TicketMergeRequest {
+  retainedTicketId: number;
+  discardedTicketId: number;
+  transferAttachments: boolean;
+  /** Only sent for field types where both tickets hold a differing value. */
+  additionalFieldChoices: TicketMergeAdditionalFieldChoice[];
+}
+
+/** Response of GET /api/tickets/merge/preview. */
+export interface TicketMergePreview {
+  retainedTicket: TicketDto;
+  discardedTicket: TicketDto;
+  mergeable: boolean;
+  blockers: TicketMergeBlocker[];
+  additionalFieldConflicts: TicketMergeAdditionalFieldConflict[];
+  commentsToTransfer: number;
+  descriptionToComment?: string;
+  attachmentsToTransfer: number;
+  attachmentsToDiscard: number;
+  externalRequestorsToAdd: TicketExternalRequestorDto[];
+  externalRequestorDatesToAdvance: TicketExternalRequestorDto[];
+  labelsToAdd: LabelType[];
+  additionalFieldValuesToAdd: AdditionalFieldValue[];
+  jsonFieldNamesToCopy: string[];
+  jsonFieldNamesDropped: string[];
+  associationsToRepoint: TicketMergeAssociation[];
+  associationsToDrop: TicketMergeAssociation[];
 }

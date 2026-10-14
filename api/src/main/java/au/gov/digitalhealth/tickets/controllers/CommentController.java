@@ -71,6 +71,8 @@ public class CommentController {
 
     final Optional<Ticket> optional = ticketRepository.findById(ticketId);
     Comment comment = new Comment();
+    // Built from the text alone, deliberately: mergedFromTicketNumber is set only by
+    // TicketMergeService, so a client cannot forge or clear a comment's merge origin here.
     comment.setText(commentDto.getText());
     if (optional.isPresent()) {
       comment.setTicket(optional.get());

@@ -37,6 +37,8 @@ cypress/
 │   ├── TasksQuickFilterSpec.cy.ts   # Task list from a stubbed /api/tasks
 │   ├── TicketAssociationSpec.cy.ts  # Link, show, block re-linking, unlink;
 │   │                                # create a new ticket and link it
+│   ├── TicketMergeSpec.cy.ts        # Merge mode and its 2-ticket cap;
+│   │                                # preview, cancel, merge, blocked merge
 │   ├── TicketDrawerSpec.cy.ts       # Description, history, delete, clear
 │   │                                # fields, closed ticket read-only
 │   ├── AdditionalFieldsSpec.cy.ts   # List toggle, delete, invalid dates

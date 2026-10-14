@@ -51,5 +51,37 @@ public class ErrorMessages {
 
   public static final String ID_NOT_FOUND = "ID %s not found";
 
+  public static final String MERGE_IDS_REQUIRED =
+      "Both retainedTicketId and discardedTicketId must be supplied";
+
+  public static final String MERGE_INTO_SELF = "A ticket cannot be merged into itself";
+
+  public static final String MERGE_RETAINED_TICKET_CLOSED =
+      "Ticket %s is closed and cannot be the ticket retained by a merge";
+
+  public static final String MERGE_BLOCKED_BY_PRODUCTS =
+      "%s cannot be discarded: it has %s product(s) (%s). Remove them, or merge in the other direction.";
+
+  public static final String MERGE_BLOCKED_BY_BULK_PRODUCT_ACTIONS =
+      "%s cannot be discarded: it has %s bulk product action(s) (%s). Remove them, or merge in the other direction.";
+
+  public static final String MERGE_BLOCKED_BY_TASK_ASSOCIATION =
+      "%s cannot be discarded: it is associated with authoring task %s. Remove the association, or merge in the other direction.";
+
+  public static final String MERGE_DUPLICATE_ADDITIONAL_FIELD_TYPE =
+      "%s has more than one value for additional field '%s'. This ticket's data must be corrected before it can be merged.";
+
+  public static final String MERGE_CONFLICT_UNRESOLVED =
+      "No choice supplied for additional field '%s' (retained: %s, discarded: %s)";
+
+  public static final String MERGE_CHOICE_NOT_IN_CONFLICT =
+      "Additional field type %s is not in conflict between these tickets";
+
+  public static final String MERGE_CHOICE_DUPLICATED =
+      "More than one choice supplied for additional field type %s";
+
+  public static final String MERGE_CONCURRENT_MODIFICATION =
+      "One of these tickets changed while the merge was being prepared. Reload and try again.";
+
   private ErrorMessages() {}
 }

@@ -16,6 +16,8 @@
 package au.gov.digitalhealth.tickets;
 
 import au.gov.digitalhealth.tickets.models.AdditionalFieldType;
+import au.gov.digitalhealth.tickets.models.AdditionalFieldType.Type;
+import au.gov.digitalhealth.tickets.models.ExternalRequestor;
 import au.gov.digitalhealth.tickets.models.Iteration;
 import au.gov.digitalhealth.tickets.models.Label;
 import au.gov.digitalhealth.tickets.models.PriorityBucket;
@@ -26,15 +28,18 @@ import au.gov.digitalhealth.tickets.repository.AdditionalFieldTypeRepository;
 import au.gov.digitalhealth.tickets.repository.AdditionalFieldValueRepository;
 import au.gov.digitalhealth.tickets.repository.AttachmentRepository;
 import au.gov.digitalhealth.tickets.repository.AttachmentTypeRepository;
+import au.gov.digitalhealth.tickets.repository.BulkProductActionRepository;
 import au.gov.digitalhealth.tickets.repository.CommentRepository;
 import au.gov.digitalhealth.tickets.repository.ExternalRequestorRepository;
 import au.gov.digitalhealth.tickets.repository.IterationRepository;
+import au.gov.digitalhealth.tickets.repository.JsonFieldRepository;
 import au.gov.digitalhealth.tickets.repository.LabelRepository;
 import au.gov.digitalhealth.tickets.repository.PriorityBucketRepository;
 import au.gov.digitalhealth.tickets.repository.ProductRepository;
 import au.gov.digitalhealth.tickets.repository.ScheduleRepository;
 import au.gov.digitalhealth.tickets.repository.StateRepository;
 import au.gov.digitalhealth.tickets.repository.TaskAssociationRepository;
+import au.gov.digitalhealth.tickets.repository.TicketAssociationRepository;
 import au.gov.digitalhealth.tickets.repository.TicketRepository;
 import au.gov.digitalhealth.tickets.repository.TicketTypeRepository;
 import java.time.Instant;
@@ -74,6 +79,9 @@ public class DbInitializer {
   @Autowired private ScheduleRepository scheduleRepository;
   @Autowired private ProductRepository productRepository;
   @Autowired private ExternalRequestorRepository externalRequestorRepository;
+  @Autowired private TicketAssociationRepository ticketAssociationRepository;
+  @Autowired private BulkProductActionRepository bulkProductActionRepository;
+  @Autowired private JsonFieldRepository jsonFieldRepository;
 
   public void init() {
 
@@ -84,12 +92,18 @@ public class DbInitializer {
     initIteration();
     initPriorityBucket();
     initTicketType();
+    initExternalRequestor();
     initTickets();
   }
 
   private void clearDb() {
     taskAssociationRepository.deleteAll();
     productRepository.deleteAll();
+    // Cleared before tickets: each holds a ticket_id FK with no ON DELETE clause, and merge tests
+    // are the first to create associations and bulk actions, so without these they bleed across.
+    ticketAssociationRepository.deleteAll();
+    bulkProductActionRepository.deleteAll();
+    jsonFieldRepository.deleteAll();
     ticketRepository.deleteAll();
     // Cleared after tickets so the ticket.schedule_id FK and the ticket<->externalRequestor join
     // are already gone. These two were previously never cleared, causing cross-test bleed.
@@ -135,12 +149,18 @@ public class DbInitializer {
     State state5 =
         State.builder().label("Reopened").description("A historical Item").grouping(5).build();
 
+    // TicketUtils.isTicketClosed and validateTicketState both key on this exact label. Nothing
+    // seeded it before, so no test could exercise closed-ticket behaviour at all.
+    State state6 =
+        State.builder().label("Closed").description("A historical Item").grouping(6).build();
+
     stateRepository.save(state0);
     stateRepository.save(state1);
     stateRepository.save(state2);
     stateRepository.save(state3);
     stateRepository.save(state4);
     stateRepository.save(state5);
+    stateRepository.save(state6);
   }
 
   public void initAdditionalFieldType() {
@@ -151,6 +171,44 @@ public class DbInitializer {
             .description("An additional field that holds the task data")
             .build();
     additionalFieldTypeRepository.save(additionalFieldType);
+
+    // Shared-value type: many tickets point at one additional_field_value row, so a merge must
+    // relink rather than mutate it. Mirrors the production ARTGID type set up by V1_35.
+    AdditionalFieldType artgId =
+        AdditionalFieldType.builder()
+            .name("ARTGID")
+            .displayName("ARTG ID")
+            .description("An additional field that holds the ARTG identifier")
+            .type(Type.NUMBER)
+            .sharedValue(true)
+            .build();
+    additionalFieldTypeRepository.save(artgId);
+
+    AdditionalFieldType startDate =
+        AdditionalFieldType.builder()
+            .name("StartDate")
+            .displayName("ARTG Start Date")
+            .description("An additional field that holds the ARTG start date")
+            .type(Type.DATE)
+            .build();
+    additionalFieldTypeRepository.save(startDate);
+  }
+
+  /** External requestors were autowired but never seeded, so requestor behaviour was untestable. */
+  public void initExternalRequestor() {
+    externalRequestorRepository.save(
+        ExternalRequestor.builder()
+            .name("TGA")
+            .description("Therapeutic Goods Administration")
+            .displayColor("#F04134")
+            .build());
+
+    externalRequestorRepository.save(
+        ExternalRequestor.builder()
+            .name("HPRA")
+            .description("Health Products Regulatory Authority")
+            .displayColor("#00A854")
+            .build());
   }
 
   public void initLabel() {
@@ -168,8 +226,17 @@ public class DbInitializer {
             .displayColor("#00A854")
             .build();
 
+    // Matches TicketUtils.DUPLICATE_LABEL_NAME, which the intake API already keys on.
+    Label label2 =
+        Label.builder()
+            .name("Duplicate")
+            .description("A duplicate of another ticket")
+            .displayColor("#FFBF00")
+            .build();
+
     labelRepository.save(label0);
     labelRepository.save(label1);
+    labelRepository.save(label2);
   }
 
   public void initIteration() {

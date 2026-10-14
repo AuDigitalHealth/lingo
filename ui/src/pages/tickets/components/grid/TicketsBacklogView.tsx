@@ -72,6 +72,10 @@ interface TicketsBacklogViewProps {
   height?: number;
   // whethere the table's rows can be selected or not
   selectable: boolean;
+  /** Caps how many rows can be selected at once. Merge mode sets it to 2. */
+  maxSelection?: number;
+  /** Allows closed rows to be selected. Merge mode does, so a closed duplicate can be merged away. */
+  allowClosedSelection?: boolean;
   // what columns to render
   fields: string[];
   // whether to render pagination, filters, sorts etc
@@ -102,6 +106,8 @@ interface TicketsBacklogViewProps {
 export function TicketsBacklogView({
   height,
   selectable,
+  maxSelection,
+  allowClosedSelection,
   selectedTickets,
   setSelectedTickets,
   fields,
@@ -485,8 +491,21 @@ export function TicketsBacklogView({
   };
 
   const isSelectable = (ticket: Ticket) => {
-    if (ticket.state?.label !== 'Closed') return true;
-    return false;
+    if (ticket.state?.label === 'Closed' && !allowClosedSelection) return false;
+
+    // Once the cap is reached only the already-selected rows stay selectable, so PrimeReact
+    // renders every other checkbox disabled. This is what makes "no path to selecting a third"
+    // literally true rather than merely validated after the fact.
+    if (
+      maxSelection !== undefined &&
+      (selectedTickets?.length ?? 0) >= maxSelection
+    ) {
+      return (selectedTickets ?? []).some(
+        selected => selected.id === ticket.id,
+      );
+    }
+
+    return true;
   };
 
   const isRowSelectable = (event: DataTableDataSelectableEvent) => {
@@ -535,6 +554,7 @@ export function TicketsBacklogView({
       selectionMode={selectable ? 'checkbox' : null}
       selection={selectedTickets!}
       selectionPageOnly={true}
+      showSelectAll={maxSelection === undefined}
       isDataSelectable={isRowSelectable}
       onSelectionChange={(
         e: DataTableSelectionMultipleChangeEvent<Ticket[]>,
@@ -542,6 +562,10 @@ export function TicketsBacklogView({
         // TODO: this might need some work, in terms of having a better method of adding to the list of the selected tickets
         // this is as temp work around while i keep building
         // i.e deleted tickets etc
+        if (maxSelection !== undefined && e.value.length > maxSelection) {
+          // Belt and braces behind isDataSelectable.
+          return;
+        }
         if (setSelectedTickets) {
           setSelectedTickets(e.value);
         }

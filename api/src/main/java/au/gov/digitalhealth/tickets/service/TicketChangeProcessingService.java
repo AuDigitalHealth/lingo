@@ -233,9 +233,18 @@ public class TicketChangeProcessingService {
     Integer revisionNumber = ((Number) result[2]).intValue();
     Long revTimestamp = ((Number) result[3]).longValue();
     String username = (String) result[4];
+    String mergedFromTicketNumber = (String) result[5];
 
     LocalDateTime timestamp = convertTimestamp(revTimestamp);
     TicketHistoryValueDto changedValue = TicketHistoryValueDto.builder().value(text).build();
+
+    // A comment that arrived through a merge shows where it came from. Without this it reads as
+    // "Comment added" on the retained ticket at the merge revision, which tells the reader nothing
+    // about why a comment they have never seen appeared.
+    String description =
+        mergedFromTicketNumber == null
+            ? "Comment added"
+            : "Comment merged from " + mergedFromTicketNumber;
 
     return new TicketHistoryEntryDto(
         revisionNumber.longValue(),
@@ -244,7 +253,7 @@ public class TicketChangeProcessingService {
         "comment",
         null,
         changedValue,
-        "Comment added",
+        description,
         username);
   }
 

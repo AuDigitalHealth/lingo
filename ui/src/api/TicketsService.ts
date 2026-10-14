@@ -46,6 +46,8 @@ import {
   TicketFilter,
   TicketFilterDto,
   TicketHistoryEntryDto,
+  TicketMergePreview,
+  TicketMergeRequest,
   UiSearchConfiguration,
   UiSearchConfigurationDto,
 } from '../types/tickets/ticket';
@@ -101,6 +103,37 @@ const TicketsService = {
       this.handleErrors();
     }
     return undefined;
+  },
+
+  /**
+   * Reports what merging `discardedTicketId` into `retainedTicketId` would transfer, without
+   * changing either ticket. Returns a preview even when the merge is blocked; the reasons are in
+   * `blockers`.
+   */
+  async getTicketMergePreview(
+    retainedTicketId: number,
+    discardedTicketId: number,
+    transferAttachments: boolean,
+  ): Promise<TicketMergePreview> {
+    const response = await api.get(`/api/tickets/merge/preview`, {
+      params: { retainedTicketId, discardedTicketId, transferAttachments },
+    });
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+    return response.data as TicketMergePreview;
+  },
+
+  /**
+   * Merges one ticket into another and deletes the discarded one. Named `mergeTicketPair` because
+   * TicketStore already owns `mergeTickets`, which means folding updated tickets into store state.
+   */
+  async mergeTicketPair(request: TicketMergeRequest): Promise<Ticket> {
+    const response = await api.post(`/api/tickets/merge`, request);
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+    return response.data as Ticket;
   },
 
   async bulkCreateTicket(tickets: Ticket[]): Promise<Ticket[]> {

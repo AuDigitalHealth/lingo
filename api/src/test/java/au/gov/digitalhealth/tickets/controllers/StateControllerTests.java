@@ -36,6 +36,7 @@ class StateControllerTests extends TicketTestBaseLocal {
             .extract()
             .as(State[].class);
 
-    Assertions.assertEquals(6, allStates.length);
+    // DbInitializer seeds Backlog through Reopened, plus Closed.
+    Assertions.assertEquals(7, allStates.length);
   }
 }

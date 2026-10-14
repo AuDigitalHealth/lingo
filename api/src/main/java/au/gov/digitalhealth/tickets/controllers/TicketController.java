@@ -29,6 +29,8 @@ import au.gov.digitalhealth.tickets.TicketDtoExtended;
 import au.gov.digitalhealth.tickets.TicketDtoOptionals;
 import au.gov.digitalhealth.tickets.TicketHistoryEntryDto;
 import au.gov.digitalhealth.tickets.TicketImportDto;
+import au.gov.digitalhealth.tickets.TicketMergePreviewDto;
+import au.gov.digitalhealth.tickets.TicketMergeRequest;
 import au.gov.digitalhealth.tickets.TicketMinimalDto;
 import au.gov.digitalhealth.tickets.helper.BulkAddExternalRequestorsRequest;
 import au.gov.digitalhealth.tickets.helper.BulkAddExternalRequestorsResponse;
@@ -50,6 +52,7 @@ import au.gov.digitalhealth.tickets.repository.ScheduleRepository;
 import au.gov.digitalhealth.tickets.repository.StateRepository;
 import au.gov.digitalhealth.tickets.repository.TicketRepository;
 import au.gov.digitalhealth.tickets.service.TicketHistoryService;
+import au.gov.digitalhealth.tickets.service.TicketMergeService;
 import au.gov.digitalhealth.tickets.service.TicketServiceImpl;
 import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -96,6 +99,7 @@ public class TicketController {
       Pattern.compile(ADDITIONAL_FIELD_TYPE_NAME_PATTERN);
   protected final Log logger = LogFactory.getLog(getClass());
   private final TicketServiceImpl ticketService;
+  private final TicketMergeService ticketMergeService;
 
   private final TicketHistoryService ticketHistoryService;
   private final TicketRepository ticketRepository;
@@ -117,6 +121,7 @@ public class TicketController {
 
   public TicketController(
       TicketServiceImpl ticketService,
+      TicketMergeService ticketMergeService,
       TicketHistoryService ticketHistoryService,
       TicketRepository ticketRepository,
       StateRepository stateRepository,
@@ -126,6 +131,7 @@ public class TicketController {
       TicketProductNameDerivationService ticketProductNameDerivationService,
       ZoneId businessZoneId) {
     this.ticketService = ticketService;
+    this.ticketMergeService = ticketMergeService;
     this.ticketHistoryService = ticketHistoryService;
     this.ticketRepository = ticketRepository;
     this.stateRepository = stateRepository;
@@ -210,6 +216,31 @@ public class TicketController {
       @RequestBody List<TicketBacklogDto> ticketDtos) {
 
     return new ResponseEntity<>(ticketService.bulkUpdateTickets(ticketDtos), HttpStatus.OK);
+  }
+
+  /**
+   * Reports what merging one ticket into another would transfer, without changing either of them.
+   *
+   * <p>Returns 200 even when the merge is blocked; the reasons travel in the body so the
+   * confirmation dialog can explain itself rather than parsing an error.
+   */
+  @GetMapping(value = "/api/tickets/merge/preview")
+  public ResponseEntity<TicketMergePreviewDto> previewTicketMerge(
+      @RequestParam Long retainedTicketId,
+      @RequestParam Long discardedTicketId,
+      @RequestParam(required = false, defaultValue = "true") boolean transferAttachments) {
+
+    return new ResponseEntity<>(
+        ticketMergeService.preview(retainedTicketId, discardedTicketId, transferAttachments),
+        HttpStatus.OK);
+  }
+
+  /** Merges one ticket into another and deletes the discarded one. */
+  @PostMapping(value = "/api/tickets/merge", consumes = MediaType.APPLICATION_JSON_VALUE)
+  public ResponseEntity<TicketDtoExtended> mergeTickets(
+      @RequestBody TicketMergeRequest mergeRequest) {
+
+    return new ResponseEntity<>(ticketMergeService.merge(mergeRequest), HttpStatus.OK);
   }
 
   @DeleteMapping(value = "/api/tickets/{ticketId}")

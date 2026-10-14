@@ -57,7 +57,9 @@ import {
 import { SearchConditionBody } from '../../types/tickets/search';
 import { TicketsBacklogView } from './components/grid/TicketsBacklogView';
 import TicketsBulkEdit from './components/TicketsBulkEdit';
-import { Route, Routes } from 'react-router-dom';
+import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
+import MergeTicketsBar from './components/merge/MergeTicketsBar';
+import MergeTicketsModal from './components/merge/MergeTicketsModal';
 import TicketDrawer from './components/grid/TicketDrawer';
 import BulkAddExternalRequestersModal from './components/BulkAddExternalRequestersModal.tsx';
 import {
@@ -109,6 +111,10 @@ export default function TicketsBacklog() {
   const [dueDateCalenderAsRange, setDueDateCalenderAsRange] = useState(true);
 
   const [bulkEditOpen, setBulkEditOpen] = useState(false);
+  const [mergeMode, setMergeMode] = useState(false);
+  const navigate = useNavigate();
+  const location = useLocation();
+  const [mergeModalOpen, setMergeModalOpen] = useState(false);
 
   const [bulkLoading, setBulkLoading] = useState(false);
 
@@ -266,6 +272,38 @@ export default function TicketsBacklog() {
     }
   }, [containerRef, actionBarRef, tableHeaderRef, titleRef]);
 
+  const enterBulkEdit = (open: boolean) => {
+    setBulkEditOpen(open);
+    if (open) {
+      setMergeMode(false);
+    }
+    setSelectedTickets([]);
+  };
+
+  const enterMergeMode = (open: boolean) => {
+    setMergeMode(open);
+    if (open) {
+      setBulkEditOpen(false);
+    }
+    setSelectedTickets([]);
+  };
+
+  const handleMerged = (discardedTicketNumber: string) => {
+    setMergeModalOpen(false);
+    setMergeMode(false);
+    setSelectedTickets([]);
+    // The backlog is not react-query cached - useLocalTickets writes straight into the store - so
+    // invalidating a query key would not refresh it. Re-running the search is the only way the
+    // retained row picks up its new labels and the deleted row disappears from the count.
+    refresh();
+
+    // The discarded ticket's drawer can be open behind the dialog; left alone it would refetch a
+    // ticket that no longer exists.
+    if (location.pathname.endsWith(`/individual/${discardedTicketNumber}`)) {
+      navigate('/dashboard/tickets/backlog');
+    }
+  };
+
   const header = useMemo(() => {
     return (
       <div ref={tableHeaderRef}>
@@ -278,10 +316,20 @@ export default function TicketsBacklog() {
           loadSavedFilter={handleSavedFilterLoad}
           loadedFilter={loadedFilter}
           bulkEditOpen={bulkEditOpen}
-          setBulkEditOpen={setBulkEditOpen}
+          setBulkEditOpen={enterBulkEdit}
+          mergeMode={mergeMode}
+          setMergeMode={enterMergeMode}
           refresh={refresh}
         />
         <Stack>
+          {mergeMode && (
+            <MergeTicketsBar
+              tickets={selectedTickets}
+              setSelectedTickets={setSelectedTickets}
+              onPreview={() => setMergeModalOpen(true)}
+              onExit={() => enterMergeMode(false)}
+            />
+          )}
           {bulkEditOpen && (
             <TicketsBulkEdit
               tickets={selectedTickets}
@@ -300,6 +348,7 @@ export default function TicketsBacklog() {
     handleSavedFilterLoad,
     loadedFilter,
     bulkEditOpen,
+    mergeMode,
     selectedTickets,
     setBulkLoading,
     filters,
@@ -328,7 +377,9 @@ export default function TicketsBacklog() {
         </div>
         <TicketsBacklogView
           height={backlogHeight}
-          selectable={bulkEditOpen}
+          selectable={bulkEditOpen || mergeMode}
+          maxSelection={mergeMode ? 2 : undefined}
+          allowClosedSelection={mergeMode}
           fields={defaultTableFields}
           tickets={localTickets}
           totalRecords={totalRecords}
@@ -350,6 +401,17 @@ export default function TicketsBacklog() {
         />
       </Stack>
       {/* </Grid> */}
+      {mergeModalOpen && selectedTickets?.length === 2 && (
+        <MergeTicketsModal
+          open={mergeModalOpen}
+          ticketNumbers={[
+            selectedTickets[0].ticketNumber,
+            selectedTickets[1].ticketNumber,
+          ]}
+          handleClose={() => setMergeModalOpen(false)}
+          onMerged={handleMerged}
+        />
+      )}
       <Routes>
         <Route path="/individual/:ticketNumber" element={<TicketDrawer />} />
         <Route path="" element={<></>} />
@@ -368,6 +430,8 @@ interface TicketTableHeaderProps {
   loadedFilter?: TicketFilter;
   bulkEditOpen: boolean;
   setBulkEditOpen: (bool: boolean) => void;
+  mergeMode: boolean;
+  setMergeMode: (bool: boolean) => void;
   refresh: () => void;
 }
 
@@ -382,6 +446,8 @@ function TicketTableHeader({
   loadedFilter,
   bulkEditOpen,
   setBulkEditOpen,
+  mergeMode,
+  setMergeMode,
   refresh,
 }: TicketTableHeaderProps) {
   const [saveFilterModalOpen, setSaveFilterModalOpen] = useState(false);
@@ -479,6 +545,17 @@ function TicketTableHeader({
             outlined
             onClick={() => {
               setBulkEditOpen(!bulkEditOpen);
+            }}
+          />
+          <Button
+            data-testid="backlog-merge-tickets"
+            type="button"
+            icon="pi pi-clone"
+            label="Merge Tickets"
+            disabled={false}
+            outlined
+            onClick={() => {
+              setMergeMode(!mergeMode);
             }}
           />
           <Button

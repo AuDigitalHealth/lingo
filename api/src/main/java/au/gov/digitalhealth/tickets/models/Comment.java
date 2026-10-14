@@ -58,8 +58,21 @@ public class Comment extends BaseAuditableEntity {
 
   @Column private Instant jiraCreated;
 
+  /**
+   * The number of the ticket this comment was merged from, or null if it was created on its own
+   * ticket. Held here rather than prepended to {@link #text} so that editing the comment cannot
+   * remove the origin, and so no client can forge one - the comment endpoints build from the text
+   * alone, leaving only TicketMergeService able to set it.
+   */
+  @Column(name = "merged_from_ticket_number")
+  private String mergedFromTicketNumber;
+
   public static Comment of(Comment comment) {
-    return Comment.builder().text(comment.getText()).jiraCreated(comment.getJiraCreated()).build();
+    return Comment.builder()
+        .text(comment.getText())
+        .jiraCreated(comment.getJiraCreated())
+        .mergedFromTicketNumber(comment.getMergedFromTicketNumber())
+        .build();
   }
 
   @PrePersist
@@ -70,7 +83,9 @@ public class Comment extends BaseAuditableEntity {
   }
 
   @Override
-  @SuppressWarnings("java:S6201") // Suppressed because code is direct from JPABuddy advice
+  // Suppressed because code is direct from JPABuddy advice. S8947: final is safe here - the
+  // method resolves proxies itself and reads the id only through the proxied getter.
+  @SuppressWarnings({"java:S6201", "java:S8947"})
   public final boolean equals(Object o) {
     if (this == o) return true;
     if (o == null) return false;
@@ -88,7 +103,9 @@ public class Comment extends BaseAuditableEntity {
   }
 
   @Override
-  @SuppressWarnings("java:S6201") // Suppressed because code is direct from JPABuddy advice
+  // Suppressed because code is direct from JPABuddy advice. S8947: final is safe here - the
+  // method resolves proxies itself and reads the id only through the proxied getter.
+  @SuppressWarnings({"java:S6201", "java:S8947"})
   public final int hashCode() {
     return this instanceof HibernateProxy
         ? ((HibernateProxy) this).getHibernateLazyInitializer().getPersistentClass().hashCode()

@@ -18,6 +18,7 @@ import {
 import LabelChip from '../../components/LabelChip';
 import { useEffect, useState } from 'react';
 import { LoadingButton } from '@mui/lab';
+import AdditionalFieldValueCard from './AdditionalFieldValueCard';
 import TicketFieldsEdit from './edit/TicketFieldsEdit';
 import { Link } from 'react-router-dom';
 import ExternalRequestorChip from '../../components/ExternalRequestorChip.tsx';
@@ -65,12 +66,6 @@ export default function TicketFields({
 
   const theXs = isCondensed ? 3.5 : 1.5;
   const theMinWidth = isCondensed ? '400px' : '850px';
-
-  const formatField = (item: AdditionalFieldValue) => {
-    return item.additionalFieldType.type === AdditionalFieldTypeEnum.DATE
-      ? new Date(Date.parse(item.valueOf)).toLocaleDateString()
-      : item.valueOf;
-  };
 
   if (editMode) {
     return <TicketFieldsEdit ticket={ticket} setEditMode={setEditMode} />;
@@ -198,23 +193,9 @@ export default function TicketFields({
             <Grid item xs={8}>
               <Grid container spacing={2}>
                 {ticket?.['ticket-additional-fields']?.map((item, index) => {
-                  const title = item.additionalFieldType.description;
                   return (
                     <Grid item xs="auto" key={index}>
-                      <Card sx={{ padding: '5px' }}>
-                        <CardActionArea>
-                          <Typography variant="caption" fontWeight="bold">
-                            {title}
-                          </Typography>
-                          <Divider></Divider>
-                          <Typography
-                            variant="body1"
-                            sx={{ paddingTop: '5px' }}
-                          >
-                            {formatField(item)}
-                          </Typography>
-                        </CardActionArea>
-                      </Card>
+                      <AdditionalFieldValueCard value={item} />
                     </Grid>
                   );
                 })}

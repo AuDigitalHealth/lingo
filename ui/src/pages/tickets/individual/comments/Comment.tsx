@@ -3,7 +3,7 @@ import { Comment, Ticket } from '../../../../types/tickets/ticket';
 import MainCard from '../../../../components/MainCard';
 
 import { ThemeMode } from '../../../../types/config';
-import { Grid, Typography } from '@mui/material';
+import { Chip, Grid, Typography } from '@mui/material';
 import { Stack } from '@mui/system';
 import Dot from '../../../../components/@extended/Dot';
 import AvatarWithTooltip from '../../../../components/AvatarWithTooltip';
@@ -157,6 +157,20 @@ const CommentView = ({ comment, ticket }: Props) => {
                     <Typography variant="caption" color="secondary">
                       {(isModified ? 'Edited ' : '') + formattedDate}
                     </Typography>
+                    {comment.mergedFromTicketNumber && (
+                      <>
+                        <Dot size={6} sx={{ mt: -0.25 }} color="secondary" />
+                        {/* The origin lives in its own column rather than in the comment body,
+                            so editing the comment cannot remove it. */}
+                        <Chip
+                          size="small"
+                          variant="outlined"
+                          label={`Merged from ${comment.mergedFromTicketNumber}`}
+                          data-testid={`comment-merged-from-${comment.id}`}
+                          sx={{ height: '18px', fontSize: '0.7em' }}
+                        />
+                      </>
+                    )}
                   </Stack>
                 </Grid>
               </Grid>

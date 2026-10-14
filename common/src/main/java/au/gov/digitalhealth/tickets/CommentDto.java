@@ -31,4 +31,10 @@ import lombok.experimental.SuperBuilder;
 public class CommentDto extends BaseAuditableDto {
 
   private String text;
+
+  /**
+   * The ticket this comment was merged from, or null if it was created here. Set only by the merge;
+   * the comment endpoints build from {@link #text} alone, so a client cannot supply it.
+   */
+  private String mergedFromTicketNumber;
 }

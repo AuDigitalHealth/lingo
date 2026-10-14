@@ -61,7 +61,7 @@ public class TicketAuditRepository {
   public List<Object[]> findCommentChanges(Long ticketId) {
     String sql =
         """
-            SELECT ca.id, ca.text, ca.rev, r.revtstmp, r.username
+            SELECT ca.id, ca.text, ca.rev, r.revtstmp, r.username, ca.merged_from_ticket_number
             FROM comment_aud ca
             JOIN revinfo r ON ca.rev = r.rev
             WHERE ca.ticket_id = :ticketId
