@@ -1,6 +1,14 @@
 #!/usr/bin/env python3
 """Changelog tooling shared by CI and the release pipeline.
 
+There are two changelogs, kept in step and released together:
+
+- CHANGELOG.md is the technical record, for developers.
+- WHATS_NEW.md is the plain-language summary for the people who use the app. The
+  app's changelog window opens on it, and its "new version" notice follows it.
+
+Every command below except check-updated applies to both files.
+
 The [Unreleased] section always carries the full set of Keep a Changelog headings,
 even when empty. That is deliberate: the headings act as stable anchors for git's
 three-way merge, so two branches adding entries under *different* headings merge
@@ -26,7 +34,9 @@ new-unreleased
 
 check-updated <base-ref>
     Fail if CHANGELOG.md was not modified relative to <base-ref>. Replaces the old
-    GitHub Actions changelog-check workflow.
+    GitHub Actions changelog-check workflow. Also warns, without failing, when
+    WHATS_NEW.md was not modified: a change with nothing a user would notice (CI,
+    tests, refactoring) rightly leaves it alone, so it cannot be a hard check.
 
 check-duplicates
     Fail if any bullet under [Unreleased] also appears verbatim in an already
@@ -40,6 +50,13 @@ import subprocess
 import sys
 
 CHANGELOG = "CHANGELOG.md"
+WHATS_NEW = "WHATS_NEW.md"
+
+# Each changelog, with the line written into a release that has no entries.
+CHANGELOGS = {
+    CHANGELOG: "- No user-facing changes.",
+    WHATS_NEW: "- No changes you will notice.",
+}
 
 HEADINGS = ["Added", "Changed", "Fixed", "Security", "Deprecated", "Removed"]
 
@@ -51,9 +68,14 @@ SENTINEL = re.compile(r"^- No updates yet\.[ \t]*\n?", re.M)
 BULLET = re.compile(r"^- .*$", re.M)
 
 
-def read():
-    with open(CHANGELOG, encoding="utf-8") as handle:
+def read(path):
+    with open(path, encoding="utf-8") as handle:
         return handle.read()
+
+
+def write(path, text):
+    with open(path, "w", encoding="utf-8") as handle:
+        handle.write(text)
 
 
 def split_unreleased(text):
@@ -66,7 +88,12 @@ def split_unreleased(text):
 
 
 def cmd_release(version, date):
-    prefix, block, suffix = split_unreleased(read())
+    for path, no_changes in CHANGELOGS.items():
+        release_one(path, no_changes, version, date)
+
+
+def release_one(path, no_changes, version, date):
+    prefix, block, suffix = split_unreleased(read(path))
 
     block = block.replace("## [Unreleased]", f"## [{version}] - {date}", 1)
     block = SENTINEL.sub("", block)
@@ -80,17 +107,21 @@ def cmd_release(version, date):
 
     released = block.rstrip()
     if not BULLET.search(released):
-        released += "\n- No user-facing changes."
+        released += "\n" + no_changes
 
-    with open(CHANGELOG, "w", encoding="utf-8") as handle:
-        handle.write(prefix + released + "\n\n" + suffix)
-    print(f"CHANGELOG.md: [Unreleased] released as [{version}] - {date}.")
+    write(path, prefix + released + "\n\n" + suffix)
+    print(f"{path}: [Unreleased] released as [{version}] - {date}.")
 
 
 def cmd_new_unreleased():
-    text = read()
+    for path in CHANGELOGS:
+        new_unreleased_one(path)
+
+
+def new_unreleased_one(path):
+    text = read(path)
     if "## [Unreleased]" in text:
-        print("CHANGELOG.md already has an [Unreleased] section; nothing to do.")
+        print(f"{path} already has an [Unreleased] section; nothing to do.")
         return
 
     # Same anchor the release pipeline used before this script existed: the preamble
@@ -99,24 +130,26 @@ def cmd_new_unreleased():
     if not anchor:
         sys.exit(
             "Could not find the 'The following sections ... **Removed**' preamble "
-            "line in CHANGELOG.md; refusing to guess where [Unreleased] belongs."
+            f"line in {path}; refusing to guess where [Unreleased] belongs."
         )
 
     insert_at = anchor.end()
     updated = text[:insert_at] + "\n\n" + UNRELEASED_TEMPLATE.rstrip() + "\n" + text[insert_at:]
-    with open(CHANGELOG, "w", encoding="utf-8") as handle:
-        handle.write(updated)
-    print("CHANGELOG.md: fresh [Unreleased] section added.")
+    write(path, updated)
+    print(f"{path}: fresh [Unreleased] section added.")
 
 
-def cmd_check_updated(base):
-    changed = subprocess.run(
-        ["git", "diff", "--name-only", f"{base}", "HEAD", "--", CHANGELOG],
+def changed_since(base, path):
+    return subprocess.run(
+        ["git", "diff", "--name-only", f"{base}", "HEAD", "--", path],
         capture_output=True,
         text=True,
         check=True,
     ).stdout.split()
-    if not changed:
+
+
+def cmd_check_updated(base):
+    if not changed_since(base, CHANGELOG):
         sys.exit(
             f"{CHANGELOG} was not updated in this change.\n"
             "Add an entry under the appropriate heading in [Unreleased]. If this "
@@ -125,15 +158,29 @@ def cmd_check_updated(base):
         )
     print(f"{CHANGELOG} was updated.")
 
+    if not changed_since(base, WHATS_NEW):
+        # Azure Pipelines turns this line into a warning on the build summary.
+        print(
+            f"##vso[task.logissue type=warning]{WHATS_NEW} was not updated. If users "
+            "will notice this change, add a plain-language entry to [Unreleased] in "
+            f"{WHATS_NEW} (see CHANGELOG in CLAUDE.md). CI, test-only and internal "
+            "changes need no entry."
+        )
+    else:
+        print(f"{WHATS_NEW} was updated.")
+
 
 def cmd_check_duplicates():
-    text = read()
-    _, block, suffix = split_unreleased(text)
-    pending = {b.strip() for b in BULLET.findall(block)}
-    released = {b.strip() for b in BULLET.findall(suffix)}
-    both = sorted(pending & released)
-    if both:
-        listing = "\n".join(f"  {b[:120]}" for b in both)
+    found = []
+    for path in CHANGELOGS:
+        _, block, suffix = split_unreleased(read(path))
+        pending = {b.strip() for b in BULLET.findall(block)}
+        released = {b.strip() for b in BULLET.findall(suffix)}
+        # The "nothing changed" line is legitimately repeated across releases.
+        released -= set(CHANGELOGS.values())
+        found += [f"  {path}: {b[:120]}" for b in sorted(pending & released)]
+    if found:
+        listing = "\n".join(found)
         sys.exit(
             "These entries appear under [Unreleased] *and* in an already released "
             f"section:\n{listing}\n\n"

@@ -7,4 +7,8 @@
 # Union never conflicts, so it cannot ask a human. The one case it gets wrong -- a
 # branch open across a release re-adding entries that shipped meanwhile -- is caught by
 # the "changelog" CI job (scripts/changelog.py check-duplicates).
+#
+# WHATS_NEW.md, the plain-language changelog, is appended to in the same way, so it
+# gets the same driver.
 CHANGELOG.md merge=union
+WHATS_NEW.md merge=union

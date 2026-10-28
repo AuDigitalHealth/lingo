@@ -28,7 +28,7 @@
   },
   "scripts": {
     "dev": "vite --debug",
-    "build": "tsc --version tsc && cp ../CHANGELOG.md public/CHANGELOG.md && cp ../LICENSE public/LICENSE && cp ../NOTICE public/NOTICE && cp ../THIRD_PARTY_NOTICES.md public/THIRD_PARTY_NOTICES.md && if [ -f dependency-licenses ]; then cp dependency-licenses public/dependency-licenses; fi && vite build",
+    "build": "tsc --version tsc && cp ../CHANGELOG.md public/CHANGELOG.md && cp ../WHATS_NEW.md public/WHATS_NEW.md && cp ../LICENSE public/LICENSE && cp ../NOTICE public/NOTICE && cp ../THIRD_PARTY_NOTICES.md public/THIRD_PARTY_NOTICES.md && if [ -f dependency-licenses ]; then cp dependency-licenses public/dependency-licenses; fi && vite build",
     "test": "vitest run",
     "test-watch": "vitest",
     "test:coverage": "vitest run --coverage",

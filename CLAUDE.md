@@ -51,12 +51,56 @@ If a `mvn` invocation fails with `Found N non-complying files`, run the
 `fmt-maven-plugin:format` goal above to auto-fix and re-run. Treat ESLint warnings
 as errors — the project sets `--max-warnings=0` and the pre-commit hook enforces it.
 
-## CHANGELOG
+## CHANGELOG — there are two, update both
 
-User-facing changes must add a bullet to the `## [Unreleased]` section in
-`CHANGELOG.md` at the repo root, **under the appropriate heading**, with the
-issue/PR number in parentheses. The `Changelog` job in `azure-pipelines.yml` fails
-the build if a PR does not touch `CHANGELOG.md` (Dependabot excepted).
+Every change is recorded in **two** changelogs at the repo root. Update them in the
+same commit as the change, without being asked.
+
+| File | Reader | What goes in it |
+|---|---|---|
+| `WHATS_NEW.md` | People who use the app (authors, terminologists, managers) | What they will see, or what problem is gone, in plain language |
+| `CHANGELOG.md` | Developers | The technical record: cause, fix, classes, endpoints, CI, dependencies |
+
+The app's changelog window (About box → **View Changelog**) opens on `WHATS_NEW.md`
+and has a **Technical details** tab for `CHANGELOG.md`. The "new version released"
+notice users see follows `WHATS_NEW.md` only.
+
+**`CHANGELOG.md`: every change.** Add a bullet to `## [Unreleased]`, under the
+appropriate heading, with the issue/PR number in parentheses. The `Changelog` job in
+`azure-pipelines.yml` fails the build if a PR does not touch `CHANGELOG.md`
+(Dependabot excepted).
+
+**`WHATS_NEW.md`: every change a user would notice.** Add a bullet to its
+`## [Unreleased]`, under the same heading you used in `CHANGELOG.md`. Skip it only
+for changes no user can see: CI, tests, refactoring, build tooling, developer docs.
+The `Changelog` job raises a warning (not a failure) when a PR updates
+`CHANGELOG.md` but not `WHATS_NEW.md`. Security and dependency bumps get one short
+line ("Updated a component to fix a security problem.") rather than nothing.
+
+How to write a `WHATS_NEW.md` entry:
+
+- **Write for an author, not a developer.** Name the screen, button or message
+  they know — "the backlog", "**Merge Tickets**", "It looks like we're having
+  issues" — never a class, endpoint, field name, status code or library.
+- **Lead with what they will notice.** "Fixed X happening when Y." or "You can now
+  …". One to three short sentences; leave out how it was fixed.
+- **Say what they need to do**, if anything — "re-save the filter", "reopen the
+  product before you try again".
+- **No issue numbers, no backticks, no CVE numbers.** The technical entry has those.
+
+Example — the same change in each file:
+
+```markdown
+<!-- CHANGELOG.md -->
+- Fixed quick search on the tasks list returning no records when the `All` rows-per-page
+  option was selected. `All` was a page size of `-1`, which broke the grid's row-range
+  arithmetic ... (#2051)
+
+<!-- WHATS_NEW.md -->
+- Fixed quick search on the tasks list finding nothing when **All** rows per page was selected.
+```
+
+The rules below apply to both files.
 
 `[Unreleased]` always carries all six Keep a Changelog headings — Added, Changed,
 Fixed, Security, Deprecated, Removed — even when empty. Do not delete the empty
@@ -66,7 +110,7 @@ stable anchor, so two branches adding entries under *different* headings merge
 cleanly with no conflict. Without them, git aligns unrelated bullets against each
 other and can silently file an entry under an already-released version.
 
-`CHANGELOG.md` is marked `merge=union` in `.gitattributes`, so concurrent additions
+Both files are marked `merge=union` in `.gitattributes`, so concurrent additions
 under the *same* heading keep both sides instead of conflicting. The cost of union
 is that it never asks: a branch open across a release can re-add entries that
 shipped meanwhile. The `Changelog` job catches exactly that
@@ -77,7 +121,8 @@ Releases are cut by the "Snomio Maven Release" pipeline, which calls
 `scripts/changelog.py release <version> <date>` on the gitflow release branch
 (renames `[Unreleased]` and drops the headings that stayed empty) and then
 `scripts/changelog.py new-unreleased` afterwards (seeds the next `[Unreleased]`).
-Do not hand-edit released sections.
+Each command updates both files, so the pipeline must commit both. Do not hand-edit
+released sections.
 
 ## Spring profiles
 

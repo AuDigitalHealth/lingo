@@ -1,0 +1,122 @@
+# What's new in Snomio
+
+This page lists the changes you will notice when you use Snomio, newest first.
+For the full technical detail behind each change, choose **Technical details**.
+
+<!--
+Plain-language changelog for the people who use the app. The technical record is
+CHANGELOG.md. See "CHANGELOG" in CLAUDE.md for when and how to add an entry here.
+Write for an author, not a developer: say what they will see or what problem is gone.
+No class names, endpoints, CI, test-only or dependency-version details.
+-->
+
+The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
+
+## [Unreleased]
+### Added
+- The changelog now opens on this plain-language summary of what changed. Choose **Technical details** to see the full developer changelog.
+- Choosing a priority on a ticket now fills in its due date for you. The due date is worked out from the date the request came in and the time allowed for that priority. A due date already on the ticket is never replaced, so a date you set yourself stays. This also works when you edit several tickets at once from the backlog.
+- A new **Edit Priorities** page, in the profile menu, lets you add, rename, reorder and delete priorities. You can also set how long each priority allows before a ticket is due, or say it has no due date. A priority that tickets still use cannot be deleted.
+- **Bulk Add External Requesters** now lets you set the details for the whole batch at once: the date requested (today unless you change it), a priority, a due date and a comment to add to every ticket. All of these are optional.
+- You can now merge duplicate tickets. Select two tickets in the backlog and choose **Merge Tickets**. You see a preview of what will move before you confirm. Comments, attachments, external requesters, labels, links and field values move to the ticket you keep. Snomio stops the merge, and tells you why, if the ticket being removed has work on it that would be lost.
+- The **Add Ticket Association** windows, on a ticket and on a task, now have a **Create New Ticket** button. It creates a ticket and links it in one step, so you no longer have to go to the backlog first.
+- The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
+
+### Changed
+- A priority's time allowed can now be set in days, weeks or months, and can be rounded to the end of the month. Priorities 1 and 2 are now due at the end of the month after the request came in.
+- Priority 1 tickets are now due at the end of the release that the request came in during. If no release covers that date, the due date falls back to the end of the following month.
+
+### Fixed
+- Fixed changing the priority of a ticket that already had one showing an error. The change had saved, but the error made it look like it had not.
+- Fixed adding a new priority sometimes failing with an error.
+- Fixed the search box on the External Requesters settings page doing nothing when any requester had no display colour.
+- Fixed quick search on the tasks list finding nothing when **All** rows per page was selected.
+- Fixed the task list, backlog and product screens failing to load ("It looks like we're having issues") when a project had a task in the new **Ready For Review** status.
+- Fixed the first preview after turning on **Update Mode** being worked out as a new product rather than an update.
+- Fixed the Tick and Flick members list not showing members you had just added, retired or replaced until you reloaded the page.
+- Fixed a date field such as Start Date or Effective Date letting you save a date that it had marked as out of range.
+- Fixed opening a link to a Snomio page (from an email, a bookmark or a new tab) sometimes taking you to My Tasks instead.
+- Fixed the promote window warning "Classification Not Current" after a classification had finished, and "No review completed" on a task that had review feedback.
+- Fixed a task staying locked, for example showing "Classification is running" after the classification had finished, until you left the page and came back.
+- Fixed a reopened ticket still saying it could not be edited because it was closed.
+- Fixed a saved backlog filter losing its sort order on Ticket Number or Due Date, and losing a filter on a specific task, when you loaded it.
+- Fixed the backlog's release and schedule editors sometimes changing a ticket based on its old values.
+- Fixed **Bulk Add External Requesters** rejecting values pasted from Excel or Windows with "Multiple delimiters found".
+- Fixed the "Creating New Product" message naming the wrong product.
+
+### Security
+- Updated several components, including the comment and description editor, to fix security problems. You will not notice any difference.
+
+### Deprecated
+
+### Removed
+
+## [1.4.9] - 2026-09-25
+- A product save that fails because the task is busy (for example, while it is being classified or promoted) now tells you to wait and reopen the product before you try again. It used to show a general server error.
+- Renamed the **Nutritional** option in the Target Model list to **Nutritional/Consumer Health**.
+- Additional fields on a ticket now appear in a set order. For ARTG tickets that is ARTG ID, Start Date, then Effective Date.
+- Fixed the same ARTG ID sometimes creating two tickets when it was submitted twice at the same moment.
+- Updated the comment and description editor to fix a security problem.
+
+## [1.4.8] - 2026-09-22
+- Fixed the atomic screen showing an empty form, with no error, when you opened a product straight after viewing it.
+- Fixed new concepts being saved as Primitive even when they were modelled as Fully Defined. They looked correct straight after saving and only showed as Primitive when reloaded. Concepts saved before this fix are not corrected automatically.
+- Fixed some multi-component packs, such as Pabrinex, failing to load in the atomic screen with "Expected 1 active ingredient for precise ingredient". The content was modelled correctly and needs no change.
+- Fixed the quick filter on the tasks list dropping the last characters you typed.
+- Fixed dates on the Irish (NMPC) site sometimes being recorded as the next day, for example an external requester added in the afternoon.
+- Fixed attachments whose name contains a special character, such as a bullet or a dash, showing "Unsupported file type" instead of a preview.
+- The backlog's Due Date filter now has **Is Blank** and **Is Not Blank** options. This helps you list the open tickets that have a due date. The CSV export uses the same filter.
+- Fixed a saved search not restoring its due date or created date filter.
+- Fixed the Due Date and Created columns showing in the backlog even when your table layout hid them.
+- Updated several components to fix security problems.
+
+## [1.4.7] - 2026-08-14
+- No changes you will notice.
+
+## [1.4.6] - 2026-08-14
+### Fixed
+- Fixed saving a ticket that already had an external requester failing with an error.
+- Fixed editing several tickets at once from the backlog failing with "Malformed JSON request" when you added an external requester. Removing external requesters this way now works too.
+
+## [1.4.5] - 2026-08-14
+- No changes you will notice.
+
+## [1.4.4] - 2026-08-13
+### Added
+- Tickets now have an optional due date. You can set it in the ticket edit panel, and it shows in the ticket details and the backlog.
+- Each external requester on a ticket now has a date requested. You can set it when you add the requester, and change it later from the ticket details.
+- Adding an external requester from the backlog now asks for the date requested. You can leave it blank.
+- **Export Backlog to CSV** can now include additional fields such as ARTG ID as columns, and can list every external requester with their date requested. You can drag columns into any order, and save your choices as a named preset that your team can share.
+- Additional fields can now have a display name, which is used as the label on the ticket and as the column heading in the CSV export.
+
+### Changed
+- External requesters on a ticket are now listed in alphabetical order.
+- Removed the unused Ticket Type column from the CSV export.
+
+### Fixed
+- Fixed the date requested picker showing dates as MM/DD/YYYY. It now shows DD/MM/YYYY.
+- Fixed the due date being shown in a different format from the created date.
+- Fixed products being saved with links to concepts that do not exist on the task, which then failed validation with an unclear error. Snomio now stops the save and tells you which field to choose again.
+- Fixed the "Concept does not exist in this branch" warning never appearing on search fields.
+- Fixed a short outage of the terminology server being reported as every concept missing.
+
+### Security
+- Updated a component to fix a security problem.
+
+## [1.4.3] - 2026-08-07
+### Fixed
+- Fixed ticket dates showing as January 1970 (for example, "Created by … on 22/01/1970").
+
+## [1.4.2] - 2026-08-07
+- No changes you will notice.
+
+## [1.4.1] - 2026-08-06
+### Fixed
+- Fixed some product saves being rejected with "definition status is missing".
+
+### Security
+- Updated components to fix security problems.
+
+## Earlier releases
+
+Changes before version 1.4.1 are listed only in the technical changelog. Choose **Technical details** to see them.

@@ -6,6 +6,8 @@ import {
   DialogContent,
   DialogTitle,
   IconButton,
+  Tab,
+  Tabs,
   Typography,
 } from '@mui/material';
 import { Close as CloseIcon } from '@mui/icons-material';
@@ -22,6 +24,19 @@ interface ChangelogModalProps {
 
 const CHANGELOG_HASH_KEY = 'changelog_last_hash';
 
+// The plain-language changelog is shown first; the technical one is a click away.
+// Both are copied into public/ by the ui build script.
+const CHANGELOGS = {
+  user: { label: "What's new", url: '/WHATS_NEW.md' },
+  technical: { label: 'Technical details', url: '/CHANGELOG.md' },
+} as const;
+type ChangelogKind = keyof typeof CHANGELOGS;
+
+// HTML comments carry guidance for whoever edits the file, not for the reader.
+// react-markdown would otherwise render them as text.
+const stripComments = (markdown: string) =>
+  markdown.replace(/<!--[\s\S]*?-->/g, '');
+
 // Simple hash function for strings
 const hashString = async (str: string): Promise<string> => {
   const encoder = new TextEncoder();
@@ -32,7 +47,11 @@ const hashString = async (str: string): Promise<string> => {
 };
 
 const ChangelogModal = ({ open, onClose, setOpen }: ChangelogModalProps) => {
-  const [changelogContent, setChangelogContent] = useState<string>('');
+  const [kind, setKind] = useState<ChangelogKind>('user');
+  const [contents, setContents] = useState<
+    Partial<Record<ChangelogKind, string>>
+  >({});
+  const changelogContent = contents[kind] ?? '';
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string>('');
   const { enqueueSnackbar } = useSnackbar();
@@ -58,23 +77,26 @@ const ChangelogModal = ({ open, onClose, setOpen }: ChangelogModalProps) => {
     setError('');
 
     try {
-      const response = await fetch('/CHANGELOG.md');
+      const response = await fetch(CHANGELOGS[kind].url);
       if (!response.ok) {
         setError('Failed to load changelog');
         return;
       }
       const content = await response.text();
-      setChangelogContent(content);
+      setContents(previous => ({ ...previous, [kind]: content }));
 
-      // Check for updates after fetching
-      await checkForChangelogUpdates(content);
+      // The "new version" notice follows the user changelog only, so a
+      // technical-only change does not prompt users.
+      if (kind === 'user') {
+        await checkForChangelogUpdates(content);
+      }
     } catch (err) {
       setError('Failed to load changelog');
       console.error('Error fetching changelog:', err);
     } finally {
       setLoading(false);
     }
-  }, [checkForChangelogUpdates]);
+  }, [kind, checkForChangelogUpdates]);
 
   useEffect(() => {
     if (open && !changelogContent) {
@@ -82,11 +104,18 @@ const ChangelogModal = ({ open, onClose, setOpen }: ChangelogModalProps) => {
     }
   }, [open, changelogContent, fetchChangelog]);
 
+  // Every time the window opens, start again on the plain-language version.
+  useEffect(() => {
+    if (open) {
+      setKind('user');
+    }
+  }, [open]);
+
   // Check for updates on component mount (when app loads)
   useEffect(() => {
     const checkOnMount = async () => {
       try {
-        const response = await fetch('/CHANGELOG.md');
+        const response = await fetch(CHANGELOGS.user.url);
         if (response.ok) {
           const content = await response.text();
           const currentHash = await hashString(content);
@@ -156,6 +185,21 @@ const ChangelogModal = ({ open, onClose, setOpen }: ChangelogModalProps) => {
         </IconButton>
       </DialogTitle>
 
+      <Tabs
+        value={kind}
+        onChange={(_event, value: ChangelogKind) => setKind(value)}
+        sx={{ px: 3, borderBottom: 1, borderColor: 'divider' }}
+      >
+        {(Object.keys(CHANGELOGS) as ChangelogKind[]).map(key => (
+          <Tab
+            key={key}
+            value={key}
+            label={CHANGELOGS[key].label}
+            data-testid={`changelog-tab-${key}`}
+          />
+        ))}
+      </Tabs>
+
       <DialogContent sx={{ p: 3 }}>
         {loading && (
           <Box display="flex" justifyContent="center" p={3}>
@@ -219,7 +263,7 @@ const ChangelogModal = ({ open, onClose, setOpen }: ChangelogModalProps) => {
             }}
           >
             <ReactMarkdown remarkPlugins={[remarkGfm]}>
-              {changelogContent}
+              {stripComments(changelogContent)}
             </ReactMarkdown>
           </Box>
         )}

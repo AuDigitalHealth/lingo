@@ -2,6 +2,9 @@
 
 All notable changes to this project will be documented in this file.
 
+This is the technical changelog, for developers. The plain-language summary for the
+people who use the app is [WHATS_NEW.md](WHATS_NEW.md); update both (see CLAUDE.md).
+
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
@@ -46,6 +49,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - Added the `NCTS project sync` workflow, which tells aehrc/ncts-tooling when an issue here changes so the NCTS Tooling board (aehrc project #46) picks it up straight away. CI only; the application is unchanged.
 
 ### Added
+- Added `WHATS_NEW.md`, a plain-language changelog for the people who use the app, beside this technical one. The changelog window (About box → View Changelog) now opens on it, with a **Technical details** tab for `CHANGELOG.md`, and the "new version released" notice follows it, so a technical-only change no longer prompts users. Because the stored hash now comes from a different file, every user sees the notice once after this deploys. HTML comments in either file are no longer rendered as text. `scripts/changelog.py` `release`, `new-unreleased` and `check-duplicates` handle both files; `check-updated` raises a pipeline warning when a PR updates `CHANGELOG.md` but not `WHATS_NEW.md`. `WHATS_NEW.md` is `merge=union` too. CLAUDE.md says how and when to update each. **The "Snomio Maven Release" pipeline must now commit `WHATS_NEW.md` alongside `CHANGELOG.md`.** (#2058)
 - Selecting a priority on a ticket now fills in the due date automatically. The due date is the
   requested date plus the SLA offset for that priority — 30 days for priority 1, 60 for 2, 180 for
   3 and 360 for 4. The requested date is the earliest "date requested" across the ticket's external
