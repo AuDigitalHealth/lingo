@@ -199,8 +199,32 @@ jobs:
 
       - script: |
           set -euo pipefail
+          # Latest Trivy, resolved and downloaded straight from GitHub releases.
+          #
+          # Upstream's contrib/install.sh was used here until it started failing with a bare
+          # "Bash exited with code '6'" and no scan output. It resolves the version from the GitHub
+          # API - which is why the log still showed "found version: ..." - then downloads the
+          # binary from https://get.trivy.dev/, and that host does not resolve (NXDOMAIN). curl
+          # exit 6 is "could not resolve host". The script keeps only curl's HTTP status and
+          # discards the error, so the exit code was the single symptom. It fails anywhere, not
+          # just on the runner.
+          #
+          # The version comes from the Location header of /releases/latest rather than the GitHub
+          # API: unauthenticated API calls are limited to 60/hour per IP, which hosted runners
+          # share and can exhaust.
           echo "##[section]Installing Trivy (latest)"
-          curl -sfL https://raw.githubusercontent.com/aquasecurity/trivy/main/contrib/install.sh | sudo sh -s -- -b /usr/local/bin
+          TRIVY_VERSION=$(curl -sSI --fail --retry 3 --retry-all-errors --retry-delay 5 \
+            https://github.com/aquasecurity/trivy/releases/latest \
+            | tr -d '\r' | awk 'tolower($1)=="location:"{print $2}' | sed 's|.*/tag/v||')
+          if [ -z "${TRIVY_VERSION}" ]; then
+            echo "##[error]Could not resolve the latest Trivy version from GitHub"
+            exit 1
+          fi
+          echo "Resolved Trivy v${TRIVY_VERSION}"
+          curl -sSL --fail --retry 3 --retry-all-errors --retry-delay 5 \
+            "https://github.com/aquasecurity/trivy/releases/download/v${TRIVY_VERSION}/trivy_${TRIVY_VERSION}_Linux-64bit.tar.gz" \
+            | tar -xz trivy
+          sudo mv trivy /usr/local/bin/trivy
           trivy --version
 
           echo ""

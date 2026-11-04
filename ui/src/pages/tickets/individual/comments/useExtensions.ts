@@ -47,6 +47,11 @@ import { Text } from '@tiptap/extension-text';
 import { TextAlign } from '@tiptap/extension-text-align';
 import { TextStyle } from '@tiptap/extension-text-style';
 import { Underline } from '@tiptap/extension-underline';
+// Undo/redo is a ProseMirror plugin rather than built-in behaviour: without it the editor keeps
+// no history and Ctrl/Cmd+Z does nothing (#2068). StarterKit bundles it, but this list builds the
+// extension set by hand and had omitted it. In Tiptap 3 it moved out of @tiptap/extension-history
+// and is exported as UndoRedo from @tiptap/extensions.
+import { UndoRedo } from '@tiptap/extensions';
 import { useMemo } from 'react';
 import {
   FontSize,
@@ -196,7 +201,9 @@ export default function useExtensions({
       }),
 
       // We use the regular `History` (undo/redo) extension when not using
-      // collaborative editing
+      // collaborative editing. Tiptap 3 renamed it UndoRedo; it binds Ctrl/Cmd+Z and
+      // Ctrl/Cmd+Shift+Z (plus Ctrl+Y on Windows/Linux) and keeps the history stack.
+      UndoRedo,
     ];
   }, [placeholder]);
 }

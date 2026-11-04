@@ -19,7 +19,15 @@ overrides:
   brace-expansion@2: 5.0.8
   minimatch@8: 10.2.6
   minimatch@9: 10.2.6
+  # GHSA-mrv2-3pqr-j5jr (HIGH): a hook that removes a parent or sibling leaves the detached
+  # subtree's event handlers armed. Two copies are installed - ours as a direct dependency, and
+  # 3.2.7 pulled in by monaco-editor through @aehrc/ecl-editor - so the direct version in
+  # package.json is raised to match and this override catches the monaco-editor copy.
+  dompurify: ^3.4.17
   fast-uri: ^3.1.6
+  # CVE-2026-111755 and CVE-2026-111756 are fixed in 1.16.1, CVE-2026-116689 only in 1.16.2 - all
+  # three are information disclosure through cross-origin redirects. Reached through axios.
+  follow-redirects: ^1.16.2
   linkify-it: ^5.0.2
   postcss: ^8.5.18
   # CVE-2026-104847 (HIGH): XSS in paste handling; reached through the Tiptap editor.

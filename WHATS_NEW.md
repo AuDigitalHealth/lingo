@@ -14,6 +14,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- You can now undo and redo while writing a ticket comment, with Ctrl+Z and Ctrl+Shift+Z (Cmd+Z and Cmd+Shift+Z on a Mac).
 - The changelog now opens on this plain-language summary of what changed. Choose **Technical details** to see the full developer changelog.
 - Choosing a priority on a ticket now fills in its due date for you. The due date is worked out from the date the request came in and the time allowed for that priority. A due date already on the ticket is never replaced, so a date you set yourself stays. This also works when you edit several tickets at once from the backlog.
 - A new **Edit Priorities** page, in the profile menu, lets you add, rename, reorder and delete priorities. You can also set how long each priority allows before a ticket is due, or say it has no due date. A priority that tickets still use cannot be deleted.
