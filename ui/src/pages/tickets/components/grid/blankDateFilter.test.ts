@@ -17,7 +17,7 @@
 import { describe, expect, it } from 'vitest';
 import { FilterMatchMode } from 'primereact/api';
 import { generateSearchConditions } from './GenerateSearchConditions';
-import { generateFilterConditions } from './GenerateFilterConditions';
+import { restoreSearch } from './GenerateFilterConditions';
 import {
   BLANK_FILTER_VALUE,
   DATE_IS_BLANK,
@@ -39,7 +39,7 @@ const lazyStateWithDueDate = (
 };
 
 const rehydrate = (body: SearchConditionBody) =>
-  generateFilterConditions(body, [], [], [], [], [], [], [], []);
+  restoreSearch(body, [], [], [], [], [], [], [], []).filterGroups[0];
 
 describe('generateSearchConditions - due date', () => {
   it('asks for tickets that have a due date without sending a date', () => {
@@ -104,7 +104,7 @@ describe('generateSearchConditions - due date', () => {
   });
 });
 
-describe('generateFilterConditions - due date', () => {
+describe('restoreSearch - due date', () => {
   it('restores a saved "is not blank" filter', () => {
     const filters = rehydrate({
       searchConditions: [

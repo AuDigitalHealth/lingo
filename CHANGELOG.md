@@ -50,6 +50,8 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - Added the `NCTS project sync` workflow, which tells aehrc/ncts-tooling when an issue here changes so the NCTS Tooling board (aehrc project #46) picks it up straight away. CI only; the application is unchanged.
 
 ### Added
+- Added "Has" and "Has none of" to the backlog's Labels and External Requesters filters, so a filter such as "has AMT but not MC" can be built. They replace the single Equals / Not Equals rule (`maxConstraints={1}`). "Has" keeps the any/all switch; "Has none of" is sent as `!=` with `or`, which is what the old Not Equals + Match Any sent, so those saved filters load as "Has none of". An old Not Equals + Match All rule ("missing at least one of") still searches, but the filter shows it read-only with a Remove button. (#2062)
+- Added OR groups to the backlog. **+ OR group** starts another set of column filters; a ticket shows if it matches every filter in any one group. `SearchConditionBody` gains `orGroups` (groups 2 onwards; `searchConditions` stays group 1) and `quickSearch`. Both are optional, so filters saved before them parse and mean what they did. A search may have at most 10 groups (`InvalidSearchProblem`). My Backlog has no group bar; user-defined tables run every group of their saved filter. (#2062)
 - Added `WHATS_NEW.md`, a plain-language changelog for the people who use the app, beside this technical one. The changelog window (About box → View Changelog) now opens on it, with a **Technical details** tab for `CHANGELOG.md`, and the "new version released" notice follows it, so a technical-only change no longer prompts users. Because the stored hash now comes from a different file, every user sees the notice once after this deploys. HTML comments in either file are no longer rendered as text. `scripts/changelog.py` `release`, `new-unreleased` and `check-duplicates` handle both files; `check-updated` raises a pipeline warning when a PR updates `CHANGELOG.md` but not `WHATS_NEW.md`. `WHATS_NEW.md` is `merge=union` too. CLAUDE.md says how and when to update each. **The "Snomio Maven Release" pipeline must now commit `WHATS_NEW.md` alongside `CHANGELOG.md`.** (#2058)
 - Selecting a priority on a ticket now fills in the due date automatically. The due date is the
   requested date plus the SLA offset for that priority — 30 days for priority 1, 60 for 2, 180 for
@@ -82,6 +84,8 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 
 ### Changed
+- The backlog quick search is now sent as `quickSearch` and ANDed with every filter group, instead of as three `or` conditions mixed in with the column filters. `TicketPredicateBuilder` builds one expression per condition and per group, and no longer guesses a quick search from the keys (`isQuickSearchField`, removed). Conditions on ticket number, title or comments marked `or` - older saved filters, and the ticket autocomplete - are still ORed together and ANDed with the rest. Saved filters keep the quick search text and load it back into the box. GET `/api/tickets/search`, whose conditions are all `and`, now ANDs title and ticket number. (#2062)
+- `TicketRepositoryCustomImpl` now left joins every single-valued association a search or sort goes through, once each. Before, only some operations added the join, and the implicit inner join otherwise dropped tickets where the association is empty - tickets with no release from an OR group, and tickets with no schedule from Schedule Not Equals. (#2062)
 - A priority's due date SLA can now follow the release calendar. A priority set to "the end of the
   release the request landed in" dues the ticket on the end date of whichever release's start/end
   window contains the request date. Priority 1 is seeded that way; a request made outside every
@@ -102,6 +106,9 @@ The following sections are considered for each release: **Added, Changed, Fixed,
   request that omits the three new fields still behaves as it did. (#1949)
 
 ### Fixed
+- Fixed a Labels or External Requesters filter on Unassigned plus other values ignoring Unassigned: `TicketPredicateBuilder` built the "is empty" expression and discarded it. Has [Unassigned, AMT] now also finds unlabelled tickets, and Has none of [Unassigned, AMT] leaves them out. Unassigned is joined to the other values with the rule's own and/or, so Has all of [Unassigned, AMT] finds nothing rather than unlabelled tickets plus AMT tickets. (#2062)
+- Fixed the Ticket and Title column filters being ORed with each other, and the quick search widening a Title column filter rather than narrowing it. Both came from `isQuickSearchField` treating any two of ticket number, title and comments as a quick search. Saved filters with those combinations now return fewer tickets, which are the right ones. (#2062)
+- Fixed the Task ID filter "Not Equals Unassigned" returning tickets with no task instead of tickets with one. (#2062)
 - Fixed changing a ticket's priority failing with an internal server error whenever the ticket
   already had one. Setting a priority for the first time worked; every change after it returned a
   500. Loading a ticket that already carries a priority puts an uninitialised Hibernate proxy for
@@ -119,6 +126,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 
 ### Security
+- Bumped `dompurify` from 3.2.6 to 3.4.17 and forced the copy `monaco-editor` pins (3.2.7) to `^3.4.17`, clearing GHSA-mrv2-3pqr-j5jr (HIGH). Forced `follow-redirects`, reached through `axios`, to `^1.16.2`, clearing CVE-2026-111755, CVE-2026-111756 and CVE-2026-116689 (HIGH). Both overrides are in `ui/pnpm-workspace.yaml`. These were failing the Trivy dependency scan on `main` and every PR. (#2062)
 - Bumped the `@tiptap/*` editor packages from 3.10.1 to 3.30.5, clearing GHSA-j95f-988m-3j2f, a
   HIGH quadratic-ReDoS advisory against `@tiptap/core`'s default Markdown attribute parsers
   (vulnerable from 3.7.0, first patched in 3.30.5). The comment and description editors are the

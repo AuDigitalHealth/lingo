@@ -16,7 +16,6 @@
 package au.gov.digitalhealth.tickets.repository;
 
 import au.gov.digitalhealth.tickets.helper.SearchCondition;
-import au.gov.digitalhealth.tickets.helper.SearchConditionUtils;
 import au.gov.digitalhealth.tickets.helper.TicketPredicateBuilder;
 import au.gov.digitalhealth.tickets.models.QTicket;
 import au.gov.digitalhealth.tickets.models.Ticket;
@@ -25,7 +24,9 @@ import com.querydsl.core.types.dsl.PathBuilder;
 import com.querydsl.jpa.impl.JPAQuery;
 import jakarta.persistence.EntityManager;
 import jakarta.persistence.PersistenceContext;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import org.springframework.data.domain.Page;
 import org.springframework.data.domain.PageImpl;
 import org.springframework.data.domain.Pageable;
@@ -56,13 +57,14 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     JPAQuery<Long> query = new JPAQuery<>(entityManager);
     query.select(QTicket.ticket.id).from(QTicket.ticket).where(predicate);
 
-    addLeftJoins(searchConditions, query);
+    Set<String> joined = new HashSet<>();
+    addLeftJoins(searchConditions, query, joined);
 
     if (sort != null && sort.isSorted()) {
       sort.forEach(
           order -> {
             PathBuilder<Ticket> pathBuilder = new PathBuilder<>(Ticket.class, "ticket");
-            addEntityPath(order.getProperty(), query);
+            addEntityPath(order.getProperty(), query, joined);
             if (order.isAscending()) {
               query.orderBy(pathBuilder.getString(order.getProperty()).asc().nullsLast());
             } else {
@@ -74,67 +76,40 @@ public class TicketRepositoryCustomImpl implements TicketRepositoryCustom {
     return query;
   }
 
-  // for entitys that require a left join because of an order condition
-  private void addEntityPath(String order, JPAQuery<Long> query) {
-    String lowercaseOrder = order.toLowerCase();
-    if (TicketPredicateBuilder.ITERATION_PATH.equals(lowercaseOrder)) {
+  /**
+   * Left joins the single-valued association a search or sort path goes through, once. Without it
+   * the path is an inner join, which drops every ticket where the association is empty - even from
+   * a search that asks for those tickets, or ORs the condition with another filter group.
+   */
+  private void addEntityPath(String path, JPAQuery<Long> query, Set<String> joined) {
+    String lowercasePath = path.toLowerCase();
+    if (TicketPredicateBuilder.ITERATION_PATH.equals(lowercasePath) && joined.add("iteration")) {
       query.leftJoin(QTicket.ticket.iteration);
     }
-    if (TicketPredicateBuilder.PRIORITY_PATH.equals(lowercaseOrder)) {
+    if (TicketPredicateBuilder.PRIORITY_PATH.equals(lowercasePath)
+        && joined.add("priorityBucket")) {
       query.leftJoin(QTicket.ticket.priorityBucket);
     }
-    if (TicketPredicateBuilder.STATE_PATH.equals(lowercaseOrder)) {
+    if (TicketPredicateBuilder.STATE_PATH.equals(lowercasePath) && joined.add("state")) {
       query.leftJoin(QTicket.ticket.state);
     }
-    if (TicketPredicateBuilder.SCHEDULE_ORDER_PATH.equals(lowercaseOrder)) {
+    if ((TicketPredicateBuilder.SCHEDULE_PATH.equals(lowercasePath)
+            || TicketPredicateBuilder.SCHEDULE_ORDER_PATH.equals(lowercasePath))
+        && joined.add("schedule")) {
       query.leftJoin(QTicket.ticket.schedule);
     }
-    if (TicketPredicateBuilder.TASK_PATH.equals(lowercaseOrder)) {
+    if ((TicketPredicateBuilder.TASK_PATH.equals(lowercasePath)
+            || TicketPredicateBuilder.TASK_ID_PATH.equals(lowercasePath))
+        && joined.add("taskAssociation")) {
       query.leftJoin(QTicket.ticket.taskAssociation);
-    }
-    if (TicketPredicateBuilder.TASK_ID_PATH.equals(lowercaseOrder)) {
-      query.leftJoin(QTicket.ticket.taskAssociation);
-    }
-    if (TicketPredicateBuilder.ITERATION_PATH.equals(lowercaseOrder)) {
-      query.leftJoin(QTicket.ticket.iteration);
     }
   }
 
-  private void addLeftJoins(List<SearchCondition> searchConditions, JPAQuery<Long> query) {
+  private void addLeftJoins(
+      List<SearchCondition> searchConditions, JPAQuery<Long> query, Set<String> joined) {
     if (searchConditions == null) return;
 
     searchConditions.forEach(
-        searchCondition -> {
-          String field = searchCondition.getKey().toLowerCase();
-          String operation = searchCondition.getOperation();
-          String value = searchCondition.getValue();
-          List<String> valueIn = searchCondition.getValueIn();
-          if (operation.equals(SearchConditionUtils.NOT_EQUALS)) {
-            boolean shouldAddEntityPath = true;
-
-            if (value != null) {
-              shouldAddEntityPath = !value.equals("null");
-            } else if (valueIn != null) {
-              shouldAddEntityPath = !valueIn.contains("null");
-            }
-
-            if (shouldAddEntityPath) {
-              addEntityPath(field, query);
-            }
-          }
-          if (operation.equals(SearchConditionUtils.EQUAL_TO)) {
-            boolean shouldAddEntityPath = true;
-
-            if (value != null) {
-              shouldAddEntityPath = value.equals("null");
-            } else if (valueIn != null) {
-              shouldAddEntityPath = valueIn.contains("null");
-            }
-
-            if (shouldAddEntityPath) {
-              addEntityPath(field, query);
-            }
-          }
-        });
+        searchCondition -> addEntityPath(searchCondition.getKey(), query, joined));
   }
 }

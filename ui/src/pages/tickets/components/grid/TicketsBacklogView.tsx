@@ -6,7 +6,10 @@ import {
   DataTableSelectionMultipleChangeEvent,
   DataTableSortEvent,
 } from 'primereact/datatable';
-import { LazyTicketTableState } from '../../../../types/tickets/table';
+import {
+  CollectionFilterValue,
+  LazyTicketTableState,
+} from '../../../../types/tickets/table';
 import {
   ExternalRequestor,
   LabelType,
@@ -47,6 +50,7 @@ import {
   DATE_IS_NOT_BLANK,
   isBlankDateMatchMode,
 } from './helpers/blankDateFilter';
+import { CollectionFilterElement } from './CollectionFilterElement';
 
 const dateFilterMatchModeOptions = [
   { label: 'Date Is', value: FilterMatchMode.DATE_IS },
@@ -170,101 +174,27 @@ export function TicketsBacklogView({
     );
   };
 
-  const [labelFilterOperatorMode, setLabelFilterOperatorMode] = useState<
-    string | undefined
-  >(lazyState.filters.labels?.operator);
-
-  const labelFilterTemplate = (options: ColumnFilterElementTemplateOptions) => {
-    return (
-      <>
-        <div className="mb-3 font-bold">Label Picker</div>
-        <MultiSelect
-          filter
-          data-testid="label-filter-input"
-          value={options.value}
-          optionDisabled={(option: LabelType) => {
-            if (labelFilterOperatorMode === 'and') {
-              const selectedValues = options.value as LabelType[] | null;
-              if (!selectedValues) return false;
-              const isUnassignedSelected = selectedValues?.some(
-                val => val.id === -1,
-              );
-              const otherOptionsSelected =
-                selectedValues.length > 0 && !isUnassignedSelected;
-
-              if (option.id === -1) {
-                return otherOptionsSelected;
-              } else {
-                return isUnassignedSelected;
-              }
-            }
-            return false;
-          }}
-          options={labels}
-          itemTemplate={LabelItemTemplate}
-          onChange={(e: MultiSelectChangeEvent) =>
-            options.filterCallback(e.value)
-          }
-          display="chip"
-          optionLabel="name"
-          placeholder="Any"
-          className="p-column-filter w-full max-w-20rem"
-        />
-      </>
-    );
-  };
-
-  const [
-    externalRequestorFilterOperatorMode,
-    setExternalRequestorFilterOperatorMode,
-  ] = useState<string | undefined>(
-    lazyState.filters.externalRequestors?.operator,
+  const labelFilterTemplate = (options: ColumnFilterElementTemplateOptions) => (
+    <CollectionFilterElement<LabelType>
+      testId="label-filter"
+      value={options.value as CollectionFilterValue<LabelType> | null}
+      onChange={value => options.filterCallback(value)}
+      options={labels}
+      itemTemplate={LabelItemTemplate}
+    />
   );
 
   const externalRequestorFilterTemplate = (
     options: ColumnFilterElementTemplateOptions,
-  ) => {
-    return (
-      <>
-        <div className="mb-3 font-bold">External Requester Picker</div>
-        <MultiSelect
-          data-testid="external-requestor-filter-input"
-          value={options.value}
-          optionDisabled={(option: ExternalRequestor) => {
-            if (externalRequestorFilterOperatorMode === 'and') {
-              const selectedValues = options.value as
-                | ExternalRequestor[]
-                | null;
-              if (!selectedValues) return false;
-              const isUnassignedSelected = selectedValues.some(
-                val => val.id === -1,
-              );
-              const otherOptionsSelected =
-                selectedValues.length > 0 && !isUnassignedSelected;
-
-              if (option.id === -1) {
-                return otherOptionsSelected;
-              } else {
-                return isUnassignedSelected;
-              }
-            }
-            return false;
-          }}
-          options={externalRequestors}
-          itemTemplate={ExternalRequestorItemTemplate}
-          onChange={(e: MultiSelectChangeEvent) =>
-            options.filterCallback(e.value)
-          }
-          filter
-          display="chip"
-          optionLabel="name"
-          placeholder="Any"
-          className="p-column-filter w-full max-w-20rem"
-          maxSelectedLabels={4}
-        />
-      </>
-    );
-  };
+  ) => (
+    <CollectionFilterElement<ExternalRequestor>
+      testId="external-requestor-filter"
+      value={options.value as CollectionFilterValue<ExternalRequestor> | null}
+      onChange={value => options.filterCallback(value)}
+      options={externalRequestors}
+      itemTemplate={ExternalRequestorItemTemplate}
+    />
+  );
 
   const stateFilterTemplate = (options: ColumnFilterElementTemplateOptions) => {
     return (
@@ -678,17 +608,11 @@ export function TicketsBacklogView({
           header="Labels"
           filter={!minimal}
           filterPlaceholder="Search by Label"
-          maxConstraints={1}
           body={LabelsTemplate}
           filterElement={labelFilterTemplate}
-          showFilterMatchModes={true}
-          filterMatchModeOptions={[
-            { label: 'Equals', value: FilterMatchMode.EQUALS },
-            { label: 'Not Equals', value: FilterMatchMode.NOT_EQUALS },
-          ]}
-          onFilterOperatorChange={event => {
-            setLabelFilterOperatorMode(event.operator);
-          }}
+          showFilterMatchModes={false}
+          showFilterOperator={false}
+          showAddButton={false}
         />
       )}
       {fieldsContains('externalRequestors') && (
@@ -697,17 +621,11 @@ export function TicketsBacklogView({
           header="External Requesters"
           filter={!minimal}
           filterPlaceholder="Search by External Requester"
-          maxConstraints={1}
           body={ExternalRequestorsTemplate}
           filterElement={externalRequestorFilterTemplate}
-          showFilterMatchModes={true}
-          filterMatchModeOptions={[
-            { label: 'Equals', value: FilterMatchMode.EQUALS },
-            { label: 'Not Equals', value: FilterMatchMode.NOT_EQUALS },
-          ]}
-          onFilterOperatorChange={event => {
-            setExternalRequestorFilterOperatorMode(event.operator);
-          }}
+          showFilterMatchModes={false}
+          showFilterOperator={false}
+          showAddButton={false}
         />
       )}
       {fieldsContains('taskAssociation') && (

@@ -36,6 +36,7 @@ import au.gov.digitalhealth.tickets.helper.BulkAddExternalRequestorsRequest;
 import au.gov.digitalhealth.tickets.helper.BulkAddExternalRequestorsResponse;
 import au.gov.digitalhealth.tickets.helper.HalPageResponse;
 import au.gov.digitalhealth.tickets.helper.SafeUtils;
+import au.gov.digitalhealth.tickets.helper.SearchCondition;
 import au.gov.digitalhealth.tickets.helper.SearchConditionBody;
 import au.gov.digitalhealth.tickets.helper.StringUtils;
 import au.gov.digitalhealth.tickets.helper.TicketMetadata;
@@ -183,17 +184,14 @@ public class TicketController {
       @RequestParam(defaultValue = "20") final Integer size,
       @RequestBody final SearchConditionBody searchConditionBody) {
     Pageable pageable = PageRequest.of(page, size);
+    List<SearchCondition> searchConditions = searchConditionBody.allConditions();
 
     Predicate predicate =
-        TicketPredicateBuilder.buildPredicateFromSearchConditions(
-            searchConditionBody.getSearchConditions(), businessZoneId);
+        TicketPredicateBuilder.buildPredicate(searchConditionBody, businessZoneId);
 
     Page<TicketBacklogDto> ticketDtos =
         ticketService.findAllTicketsByQueryParam(
-            predicate,
-            pageable,
-            searchConditionBody.getOrderCondition(),
-            searchConditionBody.getSearchConditions());
+            predicate, pageable, searchConditionBody.getOrderCondition(), searchConditions);
 
     return new ResponseEntity<>(
         HalPageResponse.of(ticketDtos, TICKET_BACKLOG_DTO_EMBEDDED_RELATION), HttpStatus.OK);

@@ -16,7 +16,12 @@
 
 export interface SearchConditionBody {
   orderCondition?: OrderCondition;
+  /** The first filter group. Filters saved before OR groups existed have only this one. */
   searchConditions: SearchCondition[];
+  /** Further filter groups; a ticket matches the search if it matches any one group. */
+  orGroups?: SearchCondition[][];
+  /** Text the ticket number, title or comments must contain, whichever group matches. */
+  quickSearch?: string;
 }
 
 export interface SearchCondition {

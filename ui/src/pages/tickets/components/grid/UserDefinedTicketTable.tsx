@@ -6,9 +6,10 @@ import {
 import { TicketsBacklogView } from './TicketsBacklogView';
 import { LazyTicketTableState } from '../../../../types/tickets/table';
 import {
-  generateFilterConditions,
   generateOrderConditions,
+  restoreSearch,
 } from './GenerateFilterConditions';
+import { withFilterGroupsRestored } from './helpers/filterGroups';
 import useTicketStore from '../../../../stores/TicketStore';
 import {
   DataTableFilterEvent,
@@ -42,10 +43,10 @@ export function UserDefinedTicketTable({
 
   const generateFiltersFirstLoad = (
     ticketFilter: TicketFilter,
-  ): LazyTicketTableState => {
+  ): { lazyState: LazyTicketTableState; quickSearch: string } => {
     const chosenFilter = ticketFilter;
 
-    const generatedFilters = generateFilterConditions(
+    const restored = restoreSearch(
       chosenFilter.filter,
       priorityBuckets,
       iterations,
@@ -62,20 +63,32 @@ export function UserDefinedTicketTable({
     );
 
     return {
-      first: 0,
-      rows: 20,
-      page: 0,
-      filters: generatedFilters,
-      sortField: sortField,
-      sortOrder: sortOrder,
+      lazyState: withFilterGroupsRestored(
+        {
+          first: 0,
+          rows: 20,
+          page: 0,
+          filters: restored.filterGroups[0],
+          sortField: sortField,
+          sortOrder: sortOrder,
+        },
+        restored.filterGroups,
+      ),
+      quickSearch: restored.quickSearch,
     };
   };
 
-  const [lazyState, setlazyState] = useState<LazyTicketTableState>(
+  const [firstLoad] = useState(() =>
     generateFiltersFirstLoad(uiSearchConfiguration.filter),
   );
+  const [lazyState, setlazyState] = useState<LazyTicketTableState>(
+    firstLoad.lazyState,
+  );
+  // A saved filter's quick search text has no box on this table, but still narrows it.
+  const quickSearch = firstLoad.quickSearch;
   const { totalRecords, localTickets, loading } = useLocalTicketsLazyState({
     lazyState,
+    quickSearch,
   });
 
   const onSortChange = (event: DataTableSortEvent) => {

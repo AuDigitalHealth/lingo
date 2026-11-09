@@ -522,4 +522,216 @@ class TicketPredicateBuilderTest {
             .getValue()
             .toString());
   }
+
+  private static SearchCondition labels(String operation, String condition, String values) {
+    return SearchCondition.builder()
+        .key("labels.name")
+        .operation(operation)
+        .condition(condition)
+        .valueIn(values)
+        .build();
+  }
+
+  private static SearchCondition text(String key, String condition, String value) {
+    return SearchCondition.builder()
+        .key(key)
+        .operation("=")
+        .condition(condition)
+        .value(value)
+        .build();
+  }
+
+  private static String predicate(SearchCondition... conditions) {
+    return TicketPredicateBuilder.buildPredicateFromSearchConditions(List.of(conditions), BRISBANE)
+        .getValue()
+        .toString();
+  }
+
+  private static String predicate(SearchConditionBody body) {
+    return String.valueOf(TicketPredicateBuilder.buildPredicate(body, BRISBANE).getValue());
+  }
+
+  /** Unassigned and a label together find tickets with no labels as well as tickets with it. */
+  @Test
+  void hasUnassignedOrLabel() {
+    Assertions.assertEquals(
+        "any(ticket.labels).name = AMT || empty(ticket.labels)",
+        predicate(labels("=", "or", "[null, AMT]")));
+  }
+
+  /** "Has none of" Unassigned means the ticket has at least one label. */
+  @Test
+  void hasNoneOfUnassignedOrLabel() {
+    Assertions.assertEquals(
+        "!(any(ticket.labels).name = AMT || empty(ticket.labels))",
+        predicate(labels("!=", "or", "[null, AMT]")));
+  }
+
+  /** Unassigned and a label cannot both be true, so "all of" them finds nothing (#2062). */
+  @Test
+  void hasAllOfUnassignedAndLabelMatchesNothing() {
+    Assertions.assertEquals(
+        "any(ticket.labels).name = AMT && empty(ticket.labels)",
+        predicate(labels("=", "and", "[null, AMT]")));
+  }
+
+  /** Not "all of" Unassigned and a label is true of every ticket, as neither can have both. */
+  @Test
+  void missingAllOfUnassignedAndLabelMatchesEverything() {
+    Assertions.assertEquals(
+        "!(any(ticket.labels).name = AMT && empty(ticket.labels))",
+        predicate(labels("!=", "and", "[null, AMT]")));
+  }
+
+  /** "Has none of" a label keeps tickets that have no labels at all. */
+  @Test
+  void hasNoneOfLabelKeepsUnlabelledTickets() {
+    Assertions.assertEquals(
+        "!(any(ticket.labels).name = AMT)", predicate(labels("!=", "or", "[AMT]")));
+  }
+
+  /** The case that prompted #2062: has AMT, but not MC. */
+  @Test
+  void hasOneLabelButNotAnother() {
+    Assertions.assertEquals(
+        "any(ticket.labels).name = AMT && !(any(ticket.labels).name = MC)",
+        predicate(labels("=", "or", "[AMT]"), labels("!=", "or", "[MC]")));
+  }
+
+  /** Filters saved before "Has none of" existed can ask for tickets missing any one label. */
+  @Test
+  void missingAtLeastOneLabelStillWorks() {
+    Assertions.assertEquals(
+        "!(any(ticket.labels).name = AMT && any(ticket.labels).name = MC)",
+        predicate(labels("!=", "and", "[AMT, MC]")));
+  }
+
+  @Test
+  void hasUnassignedOrExternalRequestor() {
+    SearchCondition requestor =
+        SearchCondition.builder()
+            .key("externalRequestors.name")
+            .operation("=")
+            .condition("or")
+            .valueIn("[null, TGA]")
+            .build();
+
+    Assertions.assertEquals(
+        "any(ticket.ticketExternalRequestors).externalRequestor.name = TGA"
+            + " || empty(ticket.ticketExternalRequestors)",
+        predicate(requestor));
+  }
+
+  /** Column filters on the ticket number and the title both have to match. */
+  @Test
+  void ticketNumberAndTitleColumnFiltersAreAnded() {
+    Assertions.assertEquals(
+        "containsIc(ticket.ticketNumber,AMT-1) && containsIc(ticket.title,insulin)",
+        predicate(text("ticketNumber", "and", "AMT-1"), text("title", "and", "insulin")));
+  }
+
+  /** A quick search saved in the old form narrows a title column filter, not widens it. */
+  @Test
+  void oldQuickSearchIsAndedWithTitleColumnFilter() {
+    Assertions.assertEquals(
+        "(containsIc(ticket.ticketNumber,foo) || containsIc(ticket.title,foo)"
+            + " || containsIc(any(ticket.comments).text,foo)) && containsIc(ticket.title,bar)",
+        predicate(
+            text("ticketNumber", "or", "foo"),
+            text("title", "or", "foo"),
+            text("comments.text", "or", "foo"),
+            text("title", "and", "bar")));
+  }
+
+  @Test
+  void hasATask() {
+    SearchCondition hasTask =
+        SearchCondition.builder()
+            .key("taskAssociation")
+            .operation("!=")
+            .condition("and")
+            .value("null")
+            .build();
+
+    Assertions.assertEquals("ticket.taskAssociation is not null", predicate(hasTask));
+  }
+
+  @Test
+  void quickSearchNarrowsEveryGroup() {
+    SearchConditionBody body =
+        SearchConditionBody.builder()
+            .quickSearch("foo")
+            .searchConditions(List.of(text("title", "and", "bar")))
+            .orGroups(List.of(List.of(labels("=", "or", "[AMT]"))))
+            .build();
+
+    Assertions.assertEquals(
+        "(containsIc(ticket.ticketNumber,foo) || containsIc(ticket.title,foo)"
+            + " || containsIc(any(ticket.comments).text,foo))"
+            + " && (containsIc(ticket.title,bar) || any(ticket.labels).name = AMT)",
+        predicate(body));
+  }
+
+  @Test
+  void filtersInAGroupAreAndedAndGroupsAreOred() {
+    SearchConditionBody body =
+        SearchConditionBody.builder()
+            .searchConditions(List.of(labels("=", "or", "[AMT]"), labels("!=", "or", "[MC]")))
+            .orGroups(List.of(List.of(), List.of(text("title", "and", "insulin"))))
+            .build();
+
+    Assertions.assertEquals(
+        "any(ticket.labels).name = AMT && !(any(ticket.labels).name = MC)"
+            + " || containsIc(ticket.title,insulin)",
+        predicate(body));
+  }
+
+  @Test
+  void emptySearchMatchesEverything() {
+    Assertions.assertEquals("null", predicate(new SearchConditionBody()));
+  }
+
+  @Test
+  void tooManyGroupsIsRejected() {
+    List<List<SearchCondition>> groups = new java.util.ArrayList<>();
+    for (int i = 0; i < TicketPredicateBuilder.MAX_FILTER_GROUPS; i++) {
+      groups.add(List.of(labels("=", "or", "[L" + i + "]")));
+    }
+    SearchConditionBody body =
+        SearchConditionBody.builder()
+            .searchConditions(List.of(labels("=", "or", "[AMT]")))
+            .orGroups(groups)
+            .build();
+
+    Assertions.assertThrows(
+        au.gov.digitalhealth.lingo.exception.InvalidSearchProblem.class, () -> predicate(body));
+  }
+
+  /** Filters saved before OR groups and the quick search field existed still read the same. */
+  @Test
+  void oldSavedFilterJsonStillParses() throws Exception {
+    String json =
+        "{\"orderCondition\":null,\"searchConditions\":[{\"key\":\"labels.name\","
+            + "\"operation\":\"=\",\"condition\":\"or\",\"valueIn\":[\"AMT\"]}]}";
+
+    SearchConditionBody body =
+        new com.fasterxml.jackson.databind.ObjectMapper()
+            .readValue(json, SearchConditionBody.class);
+
+    Assertions.assertNull(body.getOrGroups());
+    Assertions.assertNull(body.getQuickSearch());
+    Assertions.assertEquals("any(ticket.labels).name = AMT", predicate(body));
+  }
+
+  /** The helper methods on the body are not saved as properties of their own. */
+  @Test
+  void groupHelpersAreNotSerialised() throws Exception {
+    SearchConditionBody body =
+        SearchConditionBody.builder().searchConditions(List.of(labels("=", "or", "[AMT]"))).build();
+
+    String json = new com.fasterxml.jackson.databind.ObjectMapper().writeValueAsString(body);
+
+    Assertions.assertFalse(json.contains("allConditions"), json);
+    Assertions.assertFalse(json.contains("groups\""), json);
+  }
 }

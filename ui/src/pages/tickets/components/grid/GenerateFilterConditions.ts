@@ -40,9 +40,63 @@ import {
   blankDateMatchMode,
   isBlankDateOperation,
 } from './helpers/blankDateFilter';
+import { restoreCollectionCondition } from './helpers/collectionFilter';
 
-export const generateFilterConditions = (
+export interface RestoredSearch {
+  /** Every filter group, the first one first. There is always at least one. */
+  filterGroups: TicketDataTableFilters[];
+  quickSearch: string;
+}
+
+const TEXT_SEARCH_KEYS = ['ticketNumber', 'title', 'comments.text'];
+
+/**
+ * Filters saved before the quick search had its own field hold it as conditions on the
+ * ticket number, title and comments marked "or". Column filters are marked "and".
+ */
+const isOldQuickSearch = (condition: SearchCondition) =>
+  TEXT_SEARCH_KEYS.includes(condition.key) && condition.condition === 'or';
+
+/** Turns a saved search back into the quick search text and the column filters of each group. */
+export const restoreSearch = (
   searchConditionBody: SearchConditionBody,
+  priorityBuckets: PriorityBucket[],
+  iterations: Iteration[],
+  states: State[],
+  labels: LabelType[],
+  externalRequestors: ExternalRequestor[],
+  tasks: Task[] | undefined,
+  jiraUsers: JiraUser[],
+  schedules: Schedule[],
+): RestoredSearch => {
+  const groups = [
+    searchConditionBody.searchConditions ?? [],
+    ...(searchConditionBody.orGroups ?? []),
+  ];
+
+  const oldQuickSearch = groups.flat().find(isOldQuickSearch)?.value;
+
+  return {
+    quickSearch: searchConditionBody.quickSearch ?? oldQuickSearch ?? '',
+    filterGroups: groups.map(group =>
+      generateFilterConditions(
+        group.filter(condition => !isOldQuickSearch(condition)),
+        priorityBuckets,
+        iterations,
+        states,
+        labels,
+        externalRequestors,
+        tasks,
+        jiraUsers,
+        schedules,
+      ),
+    ),
+  };
+};
+
+/** One filter group's column filters, from its saved conditions. */
+const generateFilterConditions = (
+  searchConditions: SearchCondition[],
   priorityBuckets: PriorityBucket[],
   iterations: Iteration[],
   states: State[],
@@ -54,7 +108,7 @@ export const generateFilterConditions = (
 ): TicketDataTableFilters => {
   const baseFilter = generateDefaultFilters();
 
-  searchConditionBody.searchConditions.forEach(condition => {
+  searchConditions.forEach(condition => {
     switch (condition.key) {
       case 'ticketNumber':
         generateTicketNumber(baseFilter, condition);
@@ -180,27 +234,11 @@ const generateLabels = (
   searchCondition: SearchCondition,
   labels: LabelType[],
 ) => {
-  if (searchCondition.valueIn?.length === 0) {
-    return;
-  }
-
-  const values = searchCondition.valueIn
-    ?.map(valueIn => {
-      const label = labels.find(label => {
-        return (
-          label.name === valueIn ||
-          (label.name === 'Unassigned' && valueIn === 'null')
-        );
-      });
-      return label;
-    })
-    .filter((value): value is LabelType => value !== undefined);
-
-  if (filters.labels && values) {
-    filters.labels.operator = searchCondition.condition;
-    filters.labels.constraints[0].value.push(...values);
-    filters.labels.constraints[0].matchMode = generateMatchMode(
-      searchCondition.operation,
+  if (filters.labels) {
+    filters.labels.value = restoreCollectionCondition(
+      filters.labels.value,
+      searchCondition,
+      labels,
     );
   }
 };
@@ -210,27 +248,11 @@ const generateExternalRequestors = (
   searchCondition: SearchCondition,
   externalRequestors: ExternalRequestor[],
 ) => {
-  if (searchCondition.valueIn?.length === 0) {
-    return;
-  }
-
-  const values = searchCondition.valueIn
-    ?.map(valueIn => {
-      const externalRequestor = externalRequestors.find(label => {
-        return (
-          label.name === valueIn ||
-          (label.name === 'Unassigned' && valueIn === 'null')
-        );
-      });
-      return externalRequestor;
-    })
-    .filter((value): value is ExternalRequestor => value !== undefined);
-
-  if (filters.externalRequestors && values) {
-    filters.externalRequestors.operator = searchCondition.condition;
-    filters.externalRequestors.constraints[0].value.push(...values);
-    filters.externalRequestors.constraints[0].matchMode = generateMatchMode(
-      searchCondition.operation,
+  if (filters.externalRequestors) {
+    filters.externalRequestors.value = restoreCollectionCondition(
+      filters.externalRequestors.value,
+      searchCondition,
+      externalRequestors,
     );
   }
 };

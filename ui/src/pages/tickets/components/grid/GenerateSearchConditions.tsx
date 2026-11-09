@@ -2,7 +2,10 @@ import { FilterMatchMode } from 'primereact/api';
 import {
   CreatedMetaData,
   LazyTicketTableState,
+  TicketDataTableFilters,
 } from '../../../../types/tickets/table';
+import { allFilterGroups } from './helpers/filterGroups';
+import { collectionFilterConditions } from './helpers/collectionFilter';
 import {
   blankDateOperation,
   isBlankDateMatchMode,
@@ -13,52 +16,37 @@ import {
   SearchConditionBody,
 } from '../../../../types/tickets/search';
 
-export const generateGlobalSearchConditions = (globalFilterValue: string) => {
-  if (globalFilterValue === '') return undefined;
-  const searchConditions: SearchCondition[] = [];
-  const ticketNumberCondition: SearchCondition = {
-    key: 'ticketNumber',
-    operation: '=',
-    condition: 'or',
-    value: globalFilterValue,
-  };
-  searchConditions.push(ticketNumberCondition);
-  const titleCondition: SearchCondition = {
-    key: 'title',
-    operation: '=',
-    condition: 'or',
-    value: globalFilterValue,
-  };
-  searchConditions.push(titleCondition);
-
-  const commentsCondition: SearchCondition = {
-    key: 'comments.text',
-    operation: '=',
-    condition: 'or',
-    value: globalFilterValue,
-  };
-  searchConditions.push(commentsCondition);
-  return searchConditions;
-};
-
+/**
+ * The search for the backlog: the quick search text, and each filter group's column
+ * filters. Groups that filter nothing are left out, so a backlog without OR groups sends
+ * exactly what it always has.
+ */
 export const generateSearchConditions = (
   lazyState: LazyTicketTableState,
   globalFilterValue: string,
-) => {
-  const filters = lazyState.filters;
+): SearchConditionBody => {
+  const groups = allFilterGroups(lazyState)
+    .map(generateGroupConditions)
+    .filter(group => group.length > 0);
 
-  let searchConditions: SearchCondition[] = [];
-  const orderConditions = generateOrderCondition(lazyState);
-  const globalSearchConditions: SearchCondition[] | undefined =
-    generateGlobalSearchConditions(globalFilterValue);
-
-  if (globalSearchConditions !== undefined) {
-    searchConditions = [...searchConditions, ...globalSearchConditions];
-  }
-  const returnSearchConditionsBody: SearchConditionBody = {
-    searchConditions: searchConditions,
-    orderCondition: orderConditions,
+  const body: SearchConditionBody = {
+    searchConditions: groups[0] ?? [],
+    orderCondition: generateOrderCondition(lazyState),
   };
+  if (groups.length > 1) {
+    body.orGroups = groups.slice(1);
+  }
+  if (globalFilterValue !== '') {
+    body.quickSearch = globalFilterValue;
+  }
+  return body;
+};
+
+/** One filter group's column filters, all of which a ticket has to match. */
+export const generateGroupConditions = (
+  filters: TicketDataTableFilters,
+): SearchCondition[] => {
+  const searchConditions: SearchCondition[] = [];
 
   if (filters.ticketNumber?.value) {
     const ticketNumberCondition: SearchCondition = {
@@ -94,50 +82,13 @@ export const generateSearchConditions = (
     searchConditions.push(assigneeCondition);
   }
 
-  if (filters.labels?.constraints[0]) {
-    const labelCondition: SearchCondition = {
-      key: 'labels.name',
-      operation: generateOperation(filters.labels.constraints[0].matchMode),
-      condition: filters.labels.operator,
-      valueIn: [],
-    };
-
-    filters.labels?.constraints.forEach(constraint => {
-      const labels: string[] = [];
-
-      constraint.value?.forEach(label => {
-        labels.push(returnNullIfUnassignedOrValue(label.name));
-      });
-      if (labels.length > 0) {
-        labelCondition.valueIn = labels;
-        searchConditions.push(labelCondition);
-      }
-    });
-  }
-  if (filters.externalRequestors?.constraints[0]) {
-    const externalRequestorCondition: SearchCondition = {
-      key: 'externalRequestors.name',
-      operation: generateOperation(
-        filters.externalRequestors.constraints[0].matchMode,
-      ),
-      condition: filters.externalRequestors.operator,
-      valueIn: [],
-    };
-
-    filters.externalRequestors?.constraints.forEach(constraint => {
-      const externalRequestors: string[] = [];
-
-      constraint.value?.forEach(externalRequestor => {
-        externalRequestors.push(
-          returnNullIfUnassignedOrValue(externalRequestor.name),
-        );
-      });
-      if (externalRequestors.length > 0) {
-        externalRequestorCondition.valueIn = externalRequestors;
-        searchConditions.push(externalRequestorCondition);
-      }
-    });
-  }
+  searchConditions.push(
+    ...collectionFilterConditions('labels.name', filters.labels?.value),
+    ...collectionFilterConditions(
+      'externalRequestors.name',
+      filters.externalRequestors?.value,
+    ),
+  );
 
   if (filters.state?.value && filters.state?.value.length > 0) {
     const stateCondition: SearchCondition = {
@@ -225,8 +176,7 @@ export const generateSearchConditions = (
     searchConditions.push(createdCondition);
   }
 
-  returnSearchConditionsBody.searchConditions = searchConditions;
-  return returnSearchConditionsBody;
+  return searchConditions;
 };
 
 /**

@@ -66,9 +66,11 @@ function useSearchTicketsMutation() {
 }
 interface useLocalTicketsLazyStateProps {
   lazyState: LazyTicketTableState;
+  quickSearch?: string;
 }
 export function useLocalTicketsLazyState({
   lazyState,
+  quickSearch = '',
 }: useLocalTicketsLazyStateProps): {
   totalRecords: number;
   localTickets: Ticket[];
@@ -82,15 +84,16 @@ export function useLocalTicketsLazyState({
     SearchConditionBody | undefined
   >();
   useEffect(() => {
-    const conditions = generateSearchConditions(lazyState, '');
+    const conditions = generateSearchConditions(lazyState, quickSearch);
 
     setSearchConditionsBody(conditions);
-  }, [lazyState]);
+  }, [lazyState, quickSearch]);
 
   useEffect(() => {
     if (
       !searchConditionsBody ||
       (searchConditionsBody?.searchConditions.length === 0 &&
+        !searchConditionsBody?.quickSearch &&
         searchConditionsBody?.orderCondition?.fieldName === '')
     )
       return;

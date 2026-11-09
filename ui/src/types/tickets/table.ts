@@ -14,10 +14,7 @@
 /// limitations under the License.
 ///
 
-import {
-  DataTableFilterMetaData,
-  DataTableOperatorFilterMetaData,
-} from 'primereact/datatable';
+import { DataTableFilterMetaData } from 'primereact/datatable';
 import { JiraUser } from '../JiraUserResponse';
 import {
   ExternalRequestor,
@@ -29,7 +26,7 @@ import {
   UiSearchConfiguration,
 } from './ticket';
 import { Task } from '../task';
-import { FilterMatchMode, FilterOperator } from 'primereact/api';
+import { FilterMatchMode } from 'primereact/api';
 import { useEffect, useState } from 'react';
 
 export interface LazyTicketTableState {
@@ -38,7 +35,15 @@ export interface LazyTicketTableState {
   page: number;
   sortField?: string;
   sortOrder?: 0 | 1 | -1 | null | undefined;
+  /** The filter group the column filters are showing and editing. */
   filters: TicketDataTableFilters;
+  /**
+   * The other OR groups, in order, without the one in `filters`. Absent or empty until
+   * someone adds an OR group, so a backlog without groups behaves as it always has.
+   */
+  otherFilterGroups?: TicketDataTableFilters[];
+  /** Where `filters` sits among all the groups. */
+  activeFilterGroup?: number;
 }
 
 export interface LazyTicketTableStateOrderConditions {
@@ -54,14 +59,8 @@ export const generateDefaultFilters = () => {
     schedule: { value: [], matchMode: FilterMatchMode.EQUALS },
     iteration: { value: [], matchMode: FilterMatchMode.EQUALS },
     state: { value: [], matchMode: FilterMatchMode.EQUALS },
-    labels: {
-      operator: FilterOperator.OR,
-      constraints: [{ value: [], matchMode: FilterMatchMode.EQUALS }],
-    },
-    externalRequestors: {
-      operator: FilterOperator.OR,
-      constraints: [{ value: [], matchMode: FilterMatchMode.EQUALS }],
-    },
+    labels: { value: null, matchMode: FilterMatchMode.CUSTOM },
+    externalRequestors: { value: null, matchMode: FilterMatchMode.CUSTOM },
     taskAssociation: { value: null, matchMode: FilterMatchMode.EQUALS },
     assignee: { value: [], matchMode: FilterMatchMode.EQUALS },
     dueDate: {
@@ -93,8 +92,8 @@ export interface TicketDataTableFilters {
   assignee?: AssigneeMetaData;
   title?: TitleMetaData;
   ticketNumber?: TicketNumberMetaData;
-  labels?: LabelOperatorMetaData;
-  externalRequestors?: ExternalRequestorOperatorMetaData;
+  labels?: LabelFilterMetaData;
+  externalRequestors?: ExternalRequestorFilterMetaData;
   state?: StateMetaData;
   iteration?: IterationMetaData;
   schedule?: ScheduleMetaData;
@@ -115,18 +114,28 @@ interface StateMetaData extends DataTableFilterMetaData {
   value: State[];
 }
 
-interface LabelOperatorMetaData extends DataTableOperatorFilterMetaData {
-  constraints: LabelMetaData[];
-}
-interface LabelMetaData extends DataTableFilterMetaData {
-  value: LabelType[];
+/**
+ * A filter on a field a ticket can hold several of, such as labels. `has` and `hasNone`
+ * both have to hold, so "has AMT" with "has none of MC" finds AMT tickets without MC.
+ */
+export interface CollectionFilterValue<T> {
+  has: T[];
+  /** Whether the ticket needs any one of `has`, or every one of them. */
+  hasMode: 'any' | 'all';
+  hasNone: T[];
+  /**
+   * "Missing at least one of" - a rule older saved filters can hold. It still searches,
+   * but the filter menu can only remove it, not edit it.
+   */
+  legacyMissingSome?: T[];
 }
 
-interface ExternalRequestorMetaData extends DataTableFilterMetaData {
-  value: ExternalRequestor[];
+interface LabelFilterMetaData extends DataTableFilterMetaData {
+  value: CollectionFilterValue<LabelType> | null;
 }
-interface ExternalRequestorOperatorMetaData extends DataTableOperatorFilterMetaData {
-  constraints: ExternalRequestorMetaData[];
+
+interface ExternalRequestorFilterMetaData extends DataTableFilterMetaData {
+  value: CollectionFilterValue<ExternalRequestor> | null;
 }
 interface AssigneeMetaData extends DataTableFilterMetaData {
   value: JiraUser[];
@@ -167,45 +176,15 @@ export interface CreatedMetaData extends Omit<
 }
 
 export function hasFiltersChanged(filters: TicketDataTableFilters): boolean {
+  const defaults = generateDefaultFilters();
   for (const key in filters) {
     // eslint-disable-next-line
     if (filters.hasOwnProperty(key)) {
-      if (key === 'labels') {
-        const defaultLabels = generateDefaultFilters().labels;
-        const currentLabels = filters.labels;
-        if (defaultLabels?.operator !== currentLabels?.operator) {
-          return true;
-        }
-        if (
-          JSON.stringify(defaultLabels?.constraints) !==
-          JSON.stringify(currentLabels?.constraints)
-        ) {
-          return true;
-        }
-      } else if (key === 'externalRequestors') {
-        const defaultExternalRequestors =
-          generateDefaultFilters().externalRequestors;
-        const currentExternalRequestors = filters.externalRequestors;
-        if (
-          defaultExternalRequestors?.operator !==
-          currentExternalRequestors?.operator
-        ) {
-          return true;
-        }
-        if (
-          JSON.stringify(defaultExternalRequestors?.constraints) !==
-          JSON.stringify(currentExternalRequestors?.constraints)
-        ) {
-          return true;
-        }
-      } else {
-        const defaultValue =
-          generateDefaultFilters()[key as keyof TicketDataTableFilters].value;
-        const currentValue = filters[key as keyof TicketDataTableFilters].value;
+      const defaultValue = defaults[key as keyof TicketDataTableFilters]?.value;
+      const currentValue = filters[key as keyof TicketDataTableFilters]?.value;
 
-        if (JSON.stringify(defaultValue) !== JSON.stringify(currentValue)) {
-          return true;
-        }
+      if (JSON.stringify(defaultValue) !== JSON.stringify(currentValue)) {
+        return true;
       }
     }
   }

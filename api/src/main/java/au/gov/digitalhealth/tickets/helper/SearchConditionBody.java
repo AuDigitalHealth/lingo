@@ -16,6 +16,7 @@
 package au.gov.digitalhealth.tickets.helper;
 
 import java.io.Serializable;
+import java.util.ArrayList;
 import java.util.List;
 import lombok.AllArgsConstructor;
 import lombok.Builder;
@@ -29,5 +30,28 @@ import lombok.NoArgsConstructor;
 public class SearchConditionBody implements Serializable {
 
   private OrderCondition orderCondition;
+
+  /** The first filter group. Filters saved before OR groups existed have only this one. */
   private List<SearchCondition> searchConditions;
+
+  /** Further filter groups; a ticket matches the search if it matches any one group. */
+  private List<List<SearchCondition>> orGroups;
+
+  /** Text the ticket number, title or comments must contain, whichever group the ticket matches. */
+  private String quickSearch;
+
+  /** Every filter group, the first one first. */
+  public List<List<SearchCondition>> groups() {
+    List<List<SearchCondition>> groups = new ArrayList<>();
+    groups.add(searchConditions);
+    if (orGroups != null) {
+      groups.addAll(orGroups);
+    }
+    return groups;
+  }
+
+  /** The conditions of every filter group, for callers that only need to know what is searched. */
+  public List<SearchCondition> allConditions() {
+    return groups().stream().filter(group -> group != null).flatMap(List::stream).toList();
+  }
 }

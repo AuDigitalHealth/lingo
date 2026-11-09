@@ -154,10 +154,9 @@ public class ExportService {
 
     BacklogExportOptions options = resolveOptions(request);
     SearchConditionBody body = options.body();
-    List<SearchCondition> searchConditions = body != null ? body.getSearchConditions() : null;
+    List<SearchCondition> searchConditions = body != null ? body.allConditions() : null;
 
-    Predicate predicate =
-        TicketPredicateBuilder.buildPredicateFromSearchConditions(searchConditions, businessZoneId);
+    Predicate predicate = TicketPredicateBuilder.buildPredicate(body, businessZoneId);
 
     List<Long> ids =
         ticketRepository.findAllIdsByPredicate(predicate, Sort.unsorted(), searchConditions);

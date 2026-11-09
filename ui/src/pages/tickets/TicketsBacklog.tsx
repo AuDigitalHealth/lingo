@@ -51,11 +51,20 @@ import {
 import { useQueryClient } from '@tanstack/react-query';
 import { snomioErrorHandler } from '../../types/ErrorHandler';
 import {
-  generateFilterConditions,
+  restoreSearch,
   generateOrderConditions,
 } from './components/grid/GenerateFilterConditions';
 import { SearchConditionBody } from '../../types/tickets/search';
 import { TicketsBacklogView } from './components/grid/TicketsBacklogView';
+import { FilterGroupBar } from './components/grid/FilterGroupBar';
+import {
+  activeFilterGroup,
+  addFilterGroup,
+  allFilterGroups,
+  removeFilterGroup,
+  selectFilterGroup,
+  withFilterGroupsRestored,
+} from './components/grid/helpers/filterGroups';
 import TicketsBulkEdit from './components/TicketsBulkEdit';
 import { Route, Routes, useLocation, useNavigate } from 'react-router-dom';
 import MergeTicketsBar from './components/merge/MergeTicketsBar';
@@ -128,6 +137,7 @@ export default function TicketsBacklog() {
     setFilterButtonsDisabled(
       !(
         hasFiltersChanged(filters) ||
+        (lazyState.otherFilterGroups?.length ?? 0) > 0 ||
         hasSortChanged(lazyState.sortField, lazyState.sortOrder)
       ),
     );
@@ -205,12 +215,23 @@ export default function TicketsBacklog() {
     searchTickets(tempLazyState, debouncedGlobalFilterValue);
   };
 
+  // Switching or adding a group changes no results - an empty group matches nothing extra -
+  // so only removing one searches again.
+  const changeFilterGroups = useCallback(
+    (tempLazyState: LazyTicketTableState, search: boolean) => {
+      setSelectedTickets([]);
+      setlazyState(tempLazyState);
+      if (search) searchTickets(tempLazyState, debouncedGlobalFilterValue);
+    },
+    [searchTickets, debouncedGlobalFilterValue],
+  );
+
   const handleSavedFilterLoad = useCallback(
     (ticketFilter: TicketFilter) => {
       setLoadedFilter(ticketFilter);
       const chosenFilter = ticketFilter;
 
-      const generatedFilters = generateFilterConditions(
+      const restored = restoreSearch(
         chosenFilter.filter,
         priorityBuckets,
         iterations,
@@ -225,14 +246,13 @@ export default function TicketsBacklog() {
       const { sortField, sortOrder } = generateOrderConditions(
         chosenFilter.filter.orderCondition,
       );
-      const tempLazyState = {
-        ...lazyState,
-        filters: generatedFilters,
-        sortField: sortField,
-        sortOrder: sortOrder,
-      };
+      const tempLazyState = withFilterGroupsRestored(
+        { ...lazyState, sortField: sortField, sortOrder: sortOrder },
+        restored.filterGroups,
+      );
       setlazyState(tempLazyState);
-      searchTickets(tempLazyState, debouncedGlobalFilterValue);
+      setGlobalFilterValue(restored.quickSearch);
+      searchTickets(tempLazyState, restored.quickSearch);
     },
     // eslint-disable-next-line
     [debouncedGlobalFilterValue],
@@ -321,6 +341,17 @@ export default function TicketsBacklog() {
           setMergeMode={enterMergeMode}
           refresh={refresh}
         />
+        <FilterGroupBar
+          groups={allFilterGroups(lazyState)}
+          active={activeFilterGroup(lazyState)}
+          onSelect={index =>
+            changeFilterGroups(selectFilterGroup(lazyState, index), false)
+          }
+          onAdd={() => changeFilterGroups(addFilterGroup(lazyState), false)}
+          onRemove={index =>
+            changeFilterGroups(removeFilterGroup(lazyState, index), true)
+          }
+        />
         <Stack>
           {mergeMode && (
             <MergeTicketsBar
@@ -353,6 +384,8 @@ export default function TicketsBacklog() {
     setBulkLoading,
     filters,
     refresh,
+    lazyState,
+    changeFilterGroups,
   ]);
 
   return (

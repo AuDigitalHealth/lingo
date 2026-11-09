@@ -17,15 +17,23 @@
 import { describe, expect, it } from 'vitest';
 import { FilterMatchMode } from 'primereact/api';
 import {
-  generateGlobalSearchConditions,
   generateOrderCondition,
   generateSearchConditions,
 } from './GenerateSearchConditions';
 import {
-  generateFilterConditions,
   generateOrderConditions,
+  restoreSearch,
 } from './GenerateFilterConditions';
-import { generateDefaultTicketTableLazyState } from '../../../../types/tickets/table';
+import {
+  CollectionFilterValue,
+  generateDefaultTicketTableLazyState,
+} from '../../../../types/tickets/table';
+import { SearchConditionBody } from '../../../../types/tickets/search';
+import {
+  addFilterGroup,
+  allFilterGroups,
+  withFilterGroupsRestored,
+} from './helpers/filterGroups';
 import {
   ExternalRequestor,
   Iteration,
@@ -38,7 +46,7 @@ import { Task } from '../../../../types/task';
 import { JiraUser } from '../../../../types/JiraUserResponse';
 
 // A saved filter is written by generateSearchConditions / generateOrderCondition and read back,
-// when it is loaded, by generateFilterConditions / generateOrderConditions. These tests save a
+// when it is loaded, by restoreSearch / generateOrderConditions. These tests save a
 // table state and load it again, and expect to get the same state back.
 
 const named = <T>(name: string) => ({ name }) as T;
@@ -58,8 +66,8 @@ const schedules = ['S4', 'Unassigned'].map(n => named<Schedule>(n));
 const jiraUsers = ['cgillespie', 'Unassigned'].map(n => named<JiraUser>(n));
 const tasks = ['AUAMT-1234', 'Unassigned'].map(key => ({ key }) as Task);
 
-const load = (body: ReturnType<typeof generateSearchConditions>) =>
-  generateFilterConditions(
+const restore = (body: SearchConditionBody) =>
+  restoreSearch(
     body,
     priorityBuckets,
     iterations,
@@ -70,6 +78,9 @@ const load = (body: ReturnType<typeof generateSearchConditions>) =>
     jiraUsers,
     schedules,
   );
+
+/** The first filter group of a saved search, loaded back. */
+const load = (body: SearchConditionBody) => restore(body).filterGroups[0];
 
 const SORTABLE_COLUMNS = [
   'priorityBucket',
@@ -165,7 +176,10 @@ describe('saved filter column round trip', () => {
 
   it('restores a label filter', () => {
     const lazyState = generateDefaultTicketTableLazyState();
-    lazyState.filters.labels.constraints[0].value = [labels[0]];
+    lazyState.filters.labels = {
+      value: { has: [labels[0]], hasMode: 'any', hasNone: [] },
+      matchMode: FilterMatchMode.CUSTOM,
+    };
 
     expect(load(generateSearchConditions(lazyState, '')).labels).toEqual(
       lazyState.filters.labels,
@@ -174,9 +188,10 @@ describe('saved filter column round trip', () => {
 
   it('restores an external requestor filter', () => {
     const lazyState = generateDefaultTicketTableLazyState();
-    lazyState.filters.externalRequestors.constraints[0].value = [
-      externalRequestors[0],
-    ];
+    lazyState.filters.externalRequestors = {
+      value: { has: [externalRequestors[0]], hasMode: 'any', hasNone: [] },
+      matchMode: FilterMatchMode.CUSTOM,
+    };
 
     expect(
       load(generateSearchConditions(lazyState, '')).externalRequestors,
@@ -238,16 +253,156 @@ describe('saved filter column round trip', () => {
   });
 });
 
-describe('generateGlobalSearchConditions', () => {
-  it('sends nothing for an empty quick search', () => {
-    expect(generateGlobalSearchConditions('')).toBeUndefined();
+const labelFilter = (value: CollectionFilterValue<LabelType>) => ({
+  value,
+  matchMode: FilterMatchMode.CUSTOM,
+});
+
+describe('Has / Has none of round trip', () => {
+  it('saves has-but-not as two conditions and loads them back', () => {
+    const lazyState = generateDefaultTicketTableLazyState();
+    lazyState.filters.labels = labelFilter({
+      has: [labels[0]],
+      hasMode: 'all',
+      hasNone: [labels[1]],
+    });
+
+    const body = generateSearchConditions(lazyState, '');
+
+    expect(body.searchConditions).toEqual([
+      {
+        key: 'labels.name',
+        operation: '=',
+        condition: 'and',
+        valueIn: ['ARTG Cancelled'],
+      },
+      {
+        key: 'labels.name',
+        operation: '!=',
+        condition: 'or',
+        valueIn: ['null'],
+      },
+    ]);
+    expect(load(body).labels).toEqual(lazyState.filters.labels);
   });
 
-  it('searches ticket number, title and comments for the term', () => {
-    expect(generateGlobalSearchConditions('abc')).toEqual([
-      { key: 'ticketNumber', operation: '=', condition: 'or', value: 'abc' },
-      { key: 'title', operation: '=', condition: 'or', value: 'abc' },
-      { key: 'comments.text', operation: '=', condition: 'or', value: 'abc' },
+  it('loads an older Not Equals / Match Any filter as Has none of', () => {
+    const body: SearchConditionBody = {
+      searchConditions: [
+        {
+          key: 'labels.name',
+          operation: '!=',
+          condition: 'or',
+          valueIn: ['ARTG Cancelled'],
+        },
+      ],
+    };
+
+    expect(load(body).labels?.value).toEqual({
+      has: [],
+      hasMode: 'any',
+      hasNone: [labels[0]],
+    });
+  });
+
+  it('keeps an older "missing at least one" rule, and saves it unchanged', () => {
+    const condition = {
+      key: 'externalRequestors.name',
+      operation: '!=',
+      condition: 'and',
+      valueIn: ['Hospital', 'null'],
+    };
+    const restored = load({ searchConditions: [condition] });
+
+    expect(restored.externalRequestors?.value?.legacyMissingSome).toEqual(
+      externalRequestors,
+    );
+
+    const lazyState = generateDefaultTicketTableLazyState();
+    lazyState.filters = restored;
+    expect(generateSearchConditions(lazyState, '').searchConditions).toEqual([
+      condition,
     ]);
+  });
+});
+
+describe('OR groups round trip', () => {
+  it('sends no OR groups until one has filters', () => {
+    const lazyState = addFilterGroup(generateDefaultTicketTableLazyState());
+
+    const body = generateSearchConditions(lazyState, '');
+
+    expect(body.searchConditions).toEqual([]);
+    expect(body.orGroups).toBeUndefined();
+  });
+
+  it('saves each group and loads them back in order', () => {
+    let lazyState = generateDefaultTicketTableLazyState();
+    lazyState.filters.state = {
+      value: [states[1]],
+      matchMode: FilterMatchMode.EQUALS,
+    };
+    lazyState = addFilterGroup(lazyState);
+    lazyState.filters.labels = labelFilter({
+      has: [labels[0]],
+      hasMode: 'any',
+      hasNone: [],
+    });
+
+    const body = generateSearchConditions(lazyState, '');
+    expect(body.searchConditions).toHaveLength(1);
+    expect(body.orGroups).toHaveLength(1);
+
+    const groups = restore(body).filterGroups;
+    expect(groups).toEqual(allFilterGroups(lazyState));
+
+    const reloaded = withFilterGroupsRestored(
+      generateDefaultTicketTableLazyState(),
+      groups,
+    );
+    expect(generateSearchConditions(reloaded, '')).toEqual(body);
+  });
+});
+
+describe('quick search', () => {
+  it('sends nothing for an empty quick search', () => {
+    const body = generateSearchConditions(
+      generateDefaultTicketTableLazyState(),
+      '',
+    );
+    expect(body.quickSearch).toBeUndefined();
+    expect(body.searchConditions).toEqual([]);
+  });
+
+  it('sends the text in its own field, apart from the column filters', () => {
+    const body = generateSearchConditions(
+      generateDefaultTicketTableLazyState(),
+      'abc',
+    );
+    expect(body.quickSearch).toBe('abc');
+    expect(body.searchConditions).toEqual([]);
+  });
+
+  it('loads a quick search back', () => {
+    expect(
+      restore({ searchConditions: [], quickSearch: 'abc' }).quickSearch,
+    ).toBe('abc');
+  });
+
+  it('loads an older saved quick search into the box, not the column filters', () => {
+    const body: SearchConditionBody = {
+      searchConditions: [
+        { key: 'ticketNumber', operation: '=', condition: 'or', value: 'abc' },
+        { key: 'title', operation: '=', condition: 'or', value: 'abc' },
+        { key: 'comments.text', operation: '=', condition: 'or', value: 'abc' },
+        { key: 'title', operation: '=', condition: 'and', value: 'insulin' },
+      ],
+    };
+
+    const restored = restore(body);
+
+    expect(restored.quickSearch).toBe('abc');
+    expect(restored.filterGroups[0].ticketNumber?.value).toBeNull();
+    expect(restored.filterGroups[0].title?.value).toBe('insulin');
   });
 });

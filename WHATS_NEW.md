@@ -14,6 +14,8 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- You can now filter the backlog on labels a ticket has and labels it does not have. The **Labels** filter has a **Has** list, for any or all of its labels, and a **Has none of** list. For example, you can find tickets labelled AMT but not MC. **External Requesters** works the same way.
+- You can now show tickets that match one set of filters or another. Choose **+ OR group** above the backlog to start a second set of column filters. A saved filter keeps its groups.
 - You can now undo and redo while writing a ticket comment, with Ctrl+Z and Ctrl+Shift+Z (Cmd+Z and Cmd+Shift+Z on a Mac).
 - The changelog now opens on this plain-language summary of what changed. Choose **Technical details** to see the full developer changelog.
 - Choosing a priority on a ticket now fills in its due date for you. The due date is worked out from the date the request came in and the time allowed for that priority. A due date already on the ticket is never replaced, so a date you set yourself stays. This also works when you edit several tickets at once from the backlog.
@@ -24,10 +26,16 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
 
 ### Changed
+- The quick search now narrows the backlog together with your column filters, rather than adding to them.
+- Saved filters now remember the quick search text, and put it back in the box when you load them.
+- A saved filter that used **Not Equals** with **Match All** on labels or external requesters still works. You can no longer edit that rule, only remove it.
 - A priority's time allowed can now be set in days, weeks or months, and can be rounded to the end of the month. Priorities 1 and 2 are now due at the end of the month after the request came in.
 - Priority 1 tickets are now due at the end of the release that the request came in during. If no release covers that date, the due date falls back to the end of the following month.
 
 ### Fixed
+- Fixed the Labels and External Requesters filters ignoring **Unassigned** when other values were picked too. Asking for all of **Unassigned** and a label now finds no tickets, because no ticket can be both.
+- Fixed the Ticket and Title filters finding tickets that matched either one, rather than both. Some saved filters may now show fewer tickets. These are the correct results.
+- Fixed the Task ID filter set to **Not Equals** Unassigned showing tickets with no task.
 - Fixed changing the priority of a ticket that already had one showing an error. The change had saved, but the error made it look like it had not.
 - Fixed adding a new priority sometimes failing with an error.
 - Fixed the search box on the External Requesters settings page doing nothing when any requester had no display colour.

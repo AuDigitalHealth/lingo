@@ -176,6 +176,86 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
     Assertions.assertEquals(1, tr.getEmbedded().getTickets().size());
   }
 
+  /**
+   * Unassigned and a label together: an unlabelled ticket has one of them but never both, so it is
+   * found with "or" and not with "and" (#2062).
+   */
+  @Test
+  void testSearchUnassignedAndALabelOnlyMatchesAny() {
+    String title = "Unlabelled ticket for match all";
+    createTicket(title, "No labels", TicketMinimalDto.TGA_ENTRY_FIELD_NAME);
+
+    Assertions.assertEquals(1, countUnlabelledOrAmt(title, "or"));
+    Assertions.assertEquals(0, countUnlabelledOrAmt(title, "and"));
+  }
+
+  private int countUnlabelledOrAmt(String title, String condition) {
+    SearchCondition titleCondition =
+        SearchCondition.builder().condition("and").value(title).operation("=").key("title").build();
+    SearchCondition labelCondition =
+        SearchCondition.builder()
+            .condition(condition)
+            .valueIn("[null, AMT]")
+            .operation("=")
+            .key("labels.name")
+            .build();
+
+    TicketResponse tr =
+        withAuth()
+            .contentType(ContentType.JSON)
+            .when()
+            .body(
+                SearchConditionBody.builder()
+                    .searchConditions(List.of(titleCondition, labelCondition))
+                    .build())
+            .post(this.getSnomioLocation() + "/api/tickets/search")
+            .then()
+            .statusCode(200)
+            .extract()
+            .as(TicketResponse.class);
+
+    return tr.getEmbedded() == null ? 0 : tr.getEmbedded().getTickets().size();
+  }
+
+  /**
+   * A ticket with no release matches the first filter group. The second group searches by release,
+   * which must not turn into an inner join that drops tickets without one.
+   */
+  @Test
+  void testSearchOrGroupsKeepTicketsWithoutARelease() {
+    String title = "OR group ticket without a release";
+    createTicket(title, "No release", TicketMinimalDto.TGA_ENTRY_FIELD_NAME);
+
+    SearchCondition titleCondition =
+        SearchCondition.builder().condition("and").value(title).operation("=").key("title").build();
+    SearchCondition releaseCondition =
+        SearchCondition.builder()
+            .condition("and")
+            .valueIn("[A release no ticket is in]")
+            .operation("=")
+            .key("iteration.name")
+            .build();
+
+    SearchConditionBody searchConditionBody =
+        SearchConditionBody.builder()
+            .searchConditions(List.of(titleCondition))
+            .orGroups(List.of(List.of(releaseCondition)))
+            .build();
+
+    TicketResponse tr =
+        withAuth()
+            .contentType(ContentType.JSON)
+            .when()
+            .body(searchConditionBody)
+            .post(this.getSnomioLocation() + "/api/tickets/search")
+            .then()
+            .statusCode(200)
+            .extract()
+            .as(TicketResponse.class);
+
+    Assertions.assertEquals(1, tr.getEmbedded().getTickets().size());
+  }
+
   @Test
   void createTicketComplex() throws JsonProcessingException {
 
