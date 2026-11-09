@@ -510,6 +510,26 @@ public class SnowstormClient {
         .collectList();
   }
 
+  /** Active members only - see the overload taking {@code includeInactive}. */
+  public Mono<SnowstormItemsPageReferenceSetMember> getRefsetMembers(
+      String branch,
+      Collection<String> concepts,
+      Set<String> referenceSetId,
+      int offset,
+      int limit) {
+    return self.getRefsetMembers(branch, concepts, referenceSetId, offset, limit, false);
+  }
+
+  /**
+   * @param includeInactive whether to return members that have been deactivated as well as active
+   *     ones. Removing a released member deactivates it rather than deleting it, so a caller
+   *     deciding whether a concept is already in a reference set has to see those: otherwise the
+   *     concept looks absent and adding it again creates a second member for the same reference
+   *     set and referenced component. That is what produced the duplicate BTS members behind the
+   *     RVF assertion "There is a 1:1 relationship between the id and the key values in the SIMPLE
+   *     REFSET snapshot" (#2073). Callers that are reading current membership - what a product
+   *     looks like now - want the default of active only.
+   */
   @Cacheable(
       value = CacheConstants.SNOWSTORM_REFSET_MEMBERS,
       keyGenerator = "branchAwareKeyGenerator")
@@ -518,10 +538,14 @@ public class SnowstormClient {
       Collection<String> concepts,
       Set<String> referenceSetId,
       int offset,
-      int limit) {
+      int limit,
+      boolean includeInactive) {
     SnowstormMemberSearchRequestComponent searchRequestComponent =
         new SnowstormMemberSearchRequestComponent();
-    searchRequestComponent.active(true);
+    // Left unset rather than set to true, so Snowstorm does not filter on active at all.
+    if (!includeInactive) {
+      searchRequestComponent.active(true);
+    }
     if (concepts != null) {
       searchRequestComponent.referencedComponentIds(List.copyOf(concepts));
     }

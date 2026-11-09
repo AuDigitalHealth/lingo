@@ -33,6 +33,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - Priority 1 tickets are now due at the end of the release that the request came in during. If no release covers that date, the due date falls back to the end of the following month.
 
 ### Fixed
+- Fixed a concept added back to a reference set, after having been removed from it, being added a second time instead of its original entry being restored. The duplicate showed up as a validation failure about the reference set snapshot. Entries already duplicated are not corrected by this, and need tidying up separately.
 - Tasks that are **Ready For Review** in the Authoring Platform now show with their own icon in the task list, rather than looking deleted. A new task status added by SNOMED International in future will no longer stop the task list loading.
 - Fixed the Labels and External Requesters filters ignoring **Unassigned** when other values were picked too. Asking for all of **Unassigned** and a label now finds no tickets, because no ticket can be both.
 - Fixed the Ticket and Title filters finding tickets that matched either one, rather than both. Some saved filters may now show fewer tickets. These are the correct results.

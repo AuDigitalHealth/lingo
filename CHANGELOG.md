@@ -84,6 +84,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 
 ### Changed
+- `SnowstormClient.getRefsetMembers` gained an `includeInactive` overload so callers can see deactivated reference set members; the existing signature still returns active members only. sergio needs it to reactivate a removed member instead of creating a duplicate, which failed the RVF SIMPLE REFSET 1:1 assertion. No behaviour change in Lingo. (#2073)
 - The backlog quick search is now sent as `quickSearch` and ANDed with every filter group, instead of as three `or` conditions mixed in with the column filters. `TicketPredicateBuilder` builds one expression per condition and per group, and no longer guesses a quick search from the keys (`isQuickSearchField`, removed). Conditions on ticket number, title or comments marked `or` - older saved filters, and the ticket autocomplete - are still ORed together and ANDed with the rest. Saved filters keep the quick search text and load it back into the box. GET `/api/tickets/search`, whose conditions are all `and`, now ANDs title and ticket number. (#2062)
 - `TicketRepositoryCustomImpl` now left joins every single-valued association a search or sort goes through, once each. Before, only some operations added the join, and the implicit inner join otherwise dropped tickets where the association is empty - tickets with no release from an OR group, and tickets with no schedule from Schedule Not Equals. (#2062)
 - A priority's due date SLA can now follow the release calendar. A priority set to "the end of the

@@ -60,6 +60,7 @@ class SnowstormClientWireContractTest {
 
   private WireMockServer wireMock;
   private SnowstormClient client;
+  private SnowstormClient self;
   private String baseUrl;
 
   @BeforeAll
@@ -85,7 +86,7 @@ class SnowstormClientWireContractTest {
             url,
             new ObjectMapper(),
             Mockito.mock(SnowstormLogger.class),
-            Mockito.mock(SnowstormClient.class));
+            self = Mockito.mock(SnowstormClient.class));
     // @Value-injected fields default to their Java defaults (0) outside Spring; set them so
     // waitForBranchLock loops at least once and reads the stubbed branch metadata.
     setField("maxBranchLockChecks", 5);
@@ -233,6 +234,53 @@ class SnowstormClientWireContractTest {
     String body = requests.get(0).getBodyAsString();
     assertThat(body).contains("\"active\":true");
     assertThat(body).contains("\"referencedComponentIds\":[\"100\"]");
+  }
+
+  /**
+   * Removing a released reference set member deactivates it rather than deleting it. A caller
+   * deciding whether a concept is already in a reference set must therefore be able to see inactive
+   * members - otherwise the concept looks absent and adding it back creates a second member for the
+   * same reference set and referenced component, which is what produced the duplicate BTS members
+   * behind the RVF 1:1 assertion (#2073).
+   */
+  @Test
+  void getRefsetMembers_includingInactive_doesNotFilterOnActive() {
+    client
+        .getRefsetMembers(BRANCH, java.util.Set.of("100"), java.util.Set.of("900"), 0, 100, true)
+        .block();
+
+    List<LoggedRequest> requests =
+        wireMock.findAll(anyRequestedFor(urlMatching(".*/members/search.*")));
+    assertThat(requests).as("members search endpoint should have been called").isNotEmpty();
+    String body = requests.get(requests.size() - 1).getBodyAsString();
+    assertThat(body)
+        .as("an active filter would hide the deactivated member we need to find")
+        .contains("\"active\":null");
+    assertThat(body).contains("\"referencedComponentIds\":[\"100\"]");
+  }
+
+  @Test
+  void getRefsetMembers_activeOnly_filtersOnActive() {
+    client
+        .getRefsetMembers(BRANCH, java.util.Set.of("100"), java.util.Set.of("900"), 0, 100, false)
+        .block();
+
+    List<LoggedRequest> requests =
+        wireMock.findAll(anyRequestedFor(urlMatching(".*/members/search.*")));
+    String body = requests.get(requests.size() - 1).getBodyAsString();
+    assertThat(body).contains("\"active\":true");
+  }
+
+  @Test
+  void getRefsetMembers_withoutIncludeInactive_defaultsToActiveOnly() {
+    // Callers reading current membership must not start seeing retired memberships. The overload
+    // goes through the Spring proxy (self), a mock here, so assert what it delegates with.
+    Mockito.clearInvocations(self);
+
+    client.getRefsetMembers(BRANCH, java.util.Set.of("100"), java.util.Set.of("900"), 0, 100);
+
+    Mockito.verify(self)
+        .getRefsetMembers(BRANCH, java.util.Set.of("100"), java.util.Set.of("900"), 0, 100, false);
   }
 
   @Test
