@@ -105,6 +105,9 @@ const taskStatusToColor = (value: string): ValidationColor => {
     case TaskStatus.New:
       type = ValidationColor.Primary;
       break;
+    case TaskStatus.ReadyForReview:
+      type = ValidationColor.Info;
+      break;
     case TaskStatus.InReview:
       type = ValidationColor.Info;
       break;

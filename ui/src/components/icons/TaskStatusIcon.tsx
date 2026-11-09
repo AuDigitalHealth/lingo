@@ -9,6 +9,7 @@ import {
   PlaylistAddCheckRounded,
   PlaylistAddRounded,
   PlaylistRemoveRounded,
+  RateReviewRounded,
   RuleRounded,
 } from '@mui/icons-material';
 import { Theme } from '@mui/material/styles';
@@ -31,6 +32,7 @@ const getColorByStatus = (theme: Theme, status: TaskStatus | undefined) => {
       return theme.palette.success.main;
     case TaskStatus.InProgress:
       return theme.palette.primary.main;
+    case TaskStatus.ReadyForReview:
     case TaskStatus.InReview:
     case TaskStatus.New:
       return theme.palette.warning.main;
@@ -70,6 +72,11 @@ export function TaskStatusIcon({ status }: TaskStatusIconProps) {
           <EditNoteRounded fontSize="small" />,
           TaskStatus.InProgress,
         );
+      case TaskStatus.ReadyForReview:
+        return withTooltip(
+          <RateReviewRounded fontSize="small" />,
+          TaskStatus.ReadyForReview,
+        );
       case TaskStatus.InReview:
         return withTooltip(
           <RuleRounded fontSize="small" />,
@@ -97,8 +104,8 @@ export function TaskStatusIcon({ status }: TaskStatusIconProps) {
         );
       default:
         return withTooltip(
-          <PlaylistRemoveRounded fontSize="small" />,
-          TaskStatus.Deleted,
+          <HelpCenterRounded fontSize="small" />,
+          status ?? TaskStatus.Unknown,
         );
     }
   };

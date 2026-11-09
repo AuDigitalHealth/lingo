@@ -114,6 +114,7 @@ export enum ValidationStatus {
 export enum TaskStatus {
   New = 'New',
   InProgress = 'In Progress',
+  ReadyForReview = 'Ready For Review',
   InReview = 'In Review',
   ReviewCompleted = 'Review Completed',
   Promoted = 'Promoted',

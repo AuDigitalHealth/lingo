@@ -15,13 +15,18 @@
  */
 package au.gov.digitalhealth.lingo.util;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
+import java.util.Set;
+import java.util.concurrent.ConcurrentHashMap;
 import lombok.Data;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
+import lombok.extern.slf4j.Slf4j;
 
+@Slf4j
 @Getter
 @Setter
 @NoArgsConstructor
@@ -103,6 +108,12 @@ public class Task {
     @JsonProperty("Unknown")
     UNKNOWN("Unknown");
 
+    // Statuses also arrive in client request bodies (POST /api/tasks), so the set of values already
+    // warned about is capped, and each value is truncated and stripped of control characters.
+    private static final int MAX_UNRECOGNISED_VALUES_LOGGED = 50;
+    private static final int MAX_LOGGED_VALUE_LENGTH = 64;
+    private static final Set<String> UNRECOGNISED_VALUES_LOGGED = ConcurrentHashMap.newKeySet();
+
     private final String value;
 
     Status(String value) {
@@ -111,6 +122,36 @@ public class Task {
 
     public String getValue() {
       return value;
+    }
+
+    /**
+     * Maps a status the Authoring Platform sends but this enum does not list to {@link #UNKNOWN}.
+     * Without this, one task in a newly introduced status fails decoding of the whole task list.
+     */
+    @JsonCreator
+    public static Status fromValue(String value) {
+      for (Status status : values()) {
+        if (status.value.equals(value)) {
+          return status;
+        }
+      }
+      if (value != null && UNRECOGNISED_VALUES_LOGGED.size() < MAX_UNRECOGNISED_VALUES_LOGGED) {
+        String safeValue = sanitiseForLog(value);
+        if (UNRECOGNISED_VALUES_LOGGED.add(safeValue)) {
+          log.warn(
+              "Unrecognised Authoring Platform task status '{}', treating it as Unknown",
+              safeValue);
+        }
+      }
+      return UNKNOWN;
+    }
+
+    private static String sanitiseForLog(String value) {
+      String truncated =
+          value.length() > MAX_LOGGED_VALUE_LENGTH
+              ? value.substring(0, MAX_LOGGED_VALUE_LENGTH) + "..."
+              : value;
+      return truncated.replaceAll("\\p{Cntrl}", "?");
     }
   }
 }
