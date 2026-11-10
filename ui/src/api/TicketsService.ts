@@ -389,6 +389,16 @@ const TicketsService = {
     }
     return response.data as Ticket;
   },
+  /** The due date the ticket's current priority would give it, whatever due date it has now. */
+  async getCalculatedDueDate(ticketId: string) {
+    const response = await api.get(
+      `/api/tickets/${ticketId}/dueDate/calculated`,
+    );
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+    return response.data as { dueDate: string | null };
+  },
 
   async bulkCreateExternalRequestors(
     bulkAddExternalRequestorRequest: BulkAddExternalRequestorRequest,

@@ -16,6 +16,8 @@ import { LoadingButton } from '@mui/lab';
 import CustomTicketAssigneeSelection from '../../components/grid/CustomTicketAssigneeSelection';
 import { useCanEditTicket } from '../../../../hooks/api/tickets/useCanEditTicket';
 import { useJiraUsers } from '../../../../hooks/api/useInitializeJiraUsers';
+import dayjs from 'dayjs';
+import { DATE_FORMAT } from '../../../../utils/helpers/dateUtils.ts';
 
 interface TicketHeaderProps {
   ticket?: Ticket;
@@ -198,9 +200,9 @@ export default function TicketHeader({
           sx={{ color: `${theme.palette.grey[500]}` }}
         >
           Created by {ticket?.createdBy} on{' '}
-          {new Date(ticket?.created || 0).toLocaleDateString()}
+          {dayjs(ticket?.created || 0).format(DATE_FORMAT)}
           {ticket?.modifiedBy
-            ? `, Last updated by ${ticket.modifiedBy} on ${new Date(ticket.modified || 0).toLocaleDateString()} `
+            ? `, Last updated by ${ticket.modifiedBy} on ${dayjs(ticket.modified || 0).format(DATE_FORMAT)} `
             : ''}
         </Typography>
       </Stack>

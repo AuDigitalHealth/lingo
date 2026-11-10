@@ -17,6 +17,10 @@ import { Box } from '@mui/system';
 import { useCanEditTicket } from '../../../../hooks/api/tickets/useCanEditTicket.tsx';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTicketByTicketNumber } from '../../../../hooks/api/tickets/useTicketById.tsx';
+import { useUpdateTicketDueDate } from '../../../../hooks/api/tickets/useUpdateTicket.tsx';
+import ConfirmationModal from '../../../../themes/overrides/ConfirmationModal.tsx';
+import { DATE_FORMAT } from '../../../../utils/helpers/dateUtils.ts';
+import dayjs from 'dayjs';
 
 interface CustomPrioritySelectionProps {
   ticket?: TicketDto | Ticket;
@@ -25,6 +29,11 @@ interface CustomPrioritySelectionProps {
   priorityBucketList: PriorityBucket[];
   border?: boolean;
   autoFetch?: boolean;
+  /**
+   * After a priority change, offer to replace a due date the ticket already has with the one the
+   * new priority gives. Setting a priority only ever fills a blank due date by itself.
+   */
+  offerDueDateRecalculation?: boolean;
 }
 
 export default function CustomPrioritySelection({
@@ -35,6 +44,7 @@ export default function CustomPrioritySelection({
   ticket,
   autoFetch = false,
   skinny = false,
+  offerDueDateRecalculation = false,
 }: CustomPrioritySelectionProps & { skinny?: boolean }) {
   useTicketByTicketNumber(ticket?.ticketNumber, autoFetch);
   const { mergeTicket } = useTicketStore();
@@ -44,6 +54,33 @@ export default function CustomPrioritySelection({
   const queryClient = useQueryClient();
   const selectRef = useRef<HTMLDivElement>(null);
   const [minWidth, setMinWidth] = useState<number | undefined>(undefined);
+  const updateDueDateMutation = useUpdateTicketDueDate();
+  const [recalculation, setRecalculation] = useState<{
+    ticket: TicketDto | Ticket;
+    priorityName: string;
+    current: string;
+    calculated: string;
+  } | null>(null);
+
+  const offerRecalculation = (
+    changed: TicketDto | Ticket,
+    priorityName: string,
+    current: string | undefined,
+  ) => {
+    if (!offerDueDateRecalculation || !current) return;
+    void TicketsService.getCalculatedDueDate(changed.id.toString()).then(
+      ({ dueDate }) => {
+        if (dueDate && dueDate !== current) {
+          setRecalculation({
+            ticket: changed,
+            priorityName,
+            current,
+            calculated: dueDate,
+          });
+        }
+      },
+    );
+  };
 
   useEffect(() => {
     if (skinny && selectRef.current && priorityBucketList.length > 0) {
@@ -74,9 +111,11 @@ export default function CustomPrioritySelection({
       priorityBucketList,
     );
     if (ticket !== undefined && newPriority !== undefined) {
+      const dueDateBefore = ticket.dueDate;
       ticket.priorityBucket = newPriority;
       TicketsService.updateTicketPriority(ticket)
         .then(() => {
+          offerRecalculation(ticket, newPriority.name, dueDateBefore);
           if (autoFetch) {
             void queryClient.invalidateQueries({
               queryKey: ['ticket', ticket.ticketNumber],
@@ -132,6 +171,26 @@ export default function CustomPrioritySelection({
   return (
     <UnableToEditTicketTooltip canEdit={canEdit}>
       <Box sx={{ width: skinny ? 'fit-content' : '200px' }}>
+        {recalculation && (
+          <ConfirmationModal
+            open={true}
+            title="Change the due date?"
+            content={`Priority ${recalculation.priorityName} gives this ticket a due date of ${dayjs(recalculation.calculated).format(DATE_FORMAT)}. Its due date is ${dayjs(recalculation.current).format(DATE_FORMAT)}.`}
+            action={`Change to ${dayjs(recalculation.calculated).format(DATE_FORMAT)}`}
+            reverseAction={`Keep ${dayjs(recalculation.current).format(DATE_FORMAT)}`}
+            disabled={updateDueDateMutation.isPending}
+            handleAction={() => {
+              updateDueDateMutation.mutate(
+                {
+                  ticket: recalculation.ticket,
+                  dueDate: recalculation.calculated,
+                },
+                { onSettled: () => setRecalculation(null) },
+              );
+            }}
+            handleClose={() => setRecalculation(null)}
+          />
+        )}
         <Select
           ref={selectRef}
           id={`ticket-priority-select-${id}`}

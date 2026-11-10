@@ -15,6 +15,7 @@
  */
 package au.gov.digitalhealth.tickets.service;
 
+import au.gov.digitalhealth.lingo.exception.InvalidPriorityBucketProblem;
 import au.gov.digitalhealth.lingo.exception.InvalidPriorityOrderProblem;
 import au.gov.digitalhealth.lingo.exception.ResourceAlreadyExists;
 import au.gov.digitalhealth.lingo.exception.ResourceInUseProblem;
@@ -113,11 +114,27 @@ public class PriorityBucketService {
     }
     existing.setDescription(updates.getDescription());
     existing.setDueDateRule(updates.getDueDateRule());
+    existing.setReleasesAfter(requireValidReleasesAfter(updates.getReleasesAfter()));
     existing.setSlaOffset(updates.getSlaOffset());
     existing.setSlaOffsetUnit(updates.getSlaOffsetUnit());
     existing.setSlaRounding(updates.getSlaRounding());
 
     return priorityBucketRepository.save(existing);
+  }
+
+  /**
+   * Reads a requested "releases after" count: null means 0, and a negative count is refused rather
+   * than silently clamped, because "-1 releases after" has no meaning to correct it to.
+   */
+  public static int requireValidReleasesAfter(Integer releasesAfter) {
+    if (releasesAfter == null) {
+      return 0;
+    }
+    if (releasesAfter < 0) {
+      throw new InvalidPriorityBucketProblem(
+          "Releases after must be 0 or more, but was " + releasesAfter);
+    }
+    return releasesAfter;
   }
 
   /**

@@ -24,6 +24,7 @@ import { LocalizationProvider } from '@mui/x-date-pickers/LocalizationProvider';
 import { AdapterDayjs } from '@mui/x-date-pickers/AdapterDayjs';
 import dayjs from 'dayjs';
 import { useUpdateTicketDueDate } from '../../../../../hooks/api/tickets/useUpdateTicket.tsx';
+import { DATE_FORMAT } from '../../../../../utils/helpers/dateUtils.ts';
 
 interface TicketFieldsEditProps {
   ticket?: Ticket;
@@ -88,6 +89,7 @@ export default function TicketFieldsEdit({
           <LocalizationProvider dateAdapter={AdapterDayjs}>
             <DatePicker
               value={ticket?.dueDate ? dayjs(ticket.dueDate) : null}
+              format={DATE_FORMAT}
               onChange={newValue => {
                 if (ticket) {
                   updateDueDateMutation.mutate({
@@ -202,6 +204,7 @@ export default function TicketFieldsEdit({
             priorityBucketList={priorityBuckets}
             priorityBucket={ticket?.priorityBucket}
             autoFetch={true}
+            offerDueDateRecalculation={true}
           />
         </Stack>
         <TaskAssociationFieldInput ticket={ticket} />

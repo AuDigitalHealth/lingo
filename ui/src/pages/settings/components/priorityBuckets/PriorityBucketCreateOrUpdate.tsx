@@ -43,6 +43,8 @@ interface PriorityBucketForm {
   /** Opts the priority out of due date calculation, whatever the rule and offset below say. */
   noDueDate: boolean;
   dueDateRule: DueDateRule;
+  /** Under the release rule, how many releases after the request's release it is due. */
+  releasesAfter: string;
   /**
    * Held as a string so an untouched field is empty rather than NaN, which a whole-number check
    * cannot tell apart from "invalid".
@@ -55,8 +57,8 @@ interface PriorityBucketForm {
 const DUE_DATE_RULE_OPTIONS: { value: DueDateRule; label: string }[] = [
   { value: 'OFFSET', label: 'A fixed offset from the request date' },
   {
-    value: 'CURRENT_RELEASE_END',
-    label: 'The end of the release the request landed in',
+    value: 'RELEASE_END',
+    label: 'The end of a release, counted from the one the request landed in',
   },
 ];
 
@@ -79,6 +81,7 @@ function toFormValues(priorityBucket?: PriorityBucket): PriorityBucketForm {
       // A new priority sets no due date until someone chooses how it should.
       noDueDate: true,
       dueDateRule: 'OFFSET',
+      releasesAfter: '0',
       slaOffset: '',
       slaOffsetUnit: 'DAYS',
       slaRounding: 'NONE',
@@ -89,6 +92,7 @@ function toFormValues(priorityBucket?: PriorityBucket): PriorityBucketForm {
     description: priorityBucket.description ?? '',
     noDueDate: derivesNoDueDate(priorityBucket),
     dueDateRule: priorityBucket.dueDateRule ?? 'OFFSET',
+    releasesAfter: String(priorityBucket.releasesAfter ?? 0),
     slaOffset:
       priorityBucket.slaOffset === undefined ||
       priorityBucket.slaOffset === null
@@ -127,7 +131,7 @@ function PriorityBucketCreateOrUpdate({
   // The offset means different things under the two rules — the SLA itself, or the fallback for a
   // request that landed outside every release window — so the labels below follow the rule.
   const dueDateRule = useWatch({ control, name: 'dueDateRule' });
-  const followsTheRelease = dueDateRule === 'CURRENT_RELEASE_END';
+  const followsTheRelease = dueDateRule === 'RELEASE_END';
   const noDueDate = useWatch({ control, name: 'noDueDate' });
 
   const savePriorityBucket = (data: PriorityBucketForm) => {
@@ -138,6 +142,7 @@ function PriorityBucketCreateOrUpdate({
       // The backend derives nothing for a fixed offset with no number, and that is the only
       // combination it reads as "no due date": the release rule would still use the calendar.
       dueDateRule: data.noDueDate ? 'OFFSET' : data.dueDateRule,
+      releasesAfter: followsTheRelease ? Number(data.releasesAfter) : 0,
       slaOffset:
         data.noDueDate || !trimmedOffset ? null : Number(trimmedOffset),
       slaOffsetUnit: data.slaOffsetUnit,
@@ -272,15 +277,35 @@ function PriorityBucketCreateOrUpdate({
                     </TextField>
                   )}
                 />
-                {followsTheRelease && (
-                  <FormHelperText>
-                    A ticket given this priority is due when the release its
-                    request date falls inside ships. The offset below is used
-                    only when the request date falls outside every release, or
-                    when no release has both a start and an end date recorded.
-                  </FormHelperText>
-                )}
               </Grid>
+
+              {followsTheRelease && (
+                <Grid>
+                  <TextField
+                    {...register('releasesAfter')}
+                    variant="outlined"
+                    margin="dense"
+                    sx={{ width: '16em' }}
+                    InputLabelProps={{ shrink: true }}
+                    label={"Releases after the request's release"}
+                    error={!!errors.releasesAfter}
+                    helperText={
+                      errors.releasesAfter && `${errors.releasesAfter.message}`
+                    }
+                    inputProps={{
+                      inputMode: 'numeric',
+                      'data-testid': 'priority-modal-releases-after',
+                    }}
+                  />
+                  <FormHelperText>
+                    0 means the ticket is due when the release its request date
+                    falls inside ships. 1 means the release after that one, and
+                    so on. The offset below is used only when the request date
+                    falls outside every release, or when that release has not
+                    been set up yet.
+                  </FormHelperText>
+                </Grid>
+              )}
 
               <Grid>
                 <Stack direction="row" gap={1} alignItems="flex-start">
@@ -404,9 +429,19 @@ const schema = yup
       .trim()
       .required('Description is a required field'),
     noDueDate: yup.boolean().required(),
-    dueDateRule: yup
+    dueDateRule: yup.string().oneOf(['OFFSET', 'RELEASE_END']).required(),
+    releasesAfter: yup
       .string()
-      .oneOf(['OFFSET', 'CURRENT_RELEASE_END'])
+      .trim()
+      .when(['noDueDate', 'dueDateRule'], {
+        is: (noDueDate: boolean, dueDateRule: DueDateRule) =>
+          !noDueDate && dueDateRule === 'RELEASE_END',
+        then: count =>
+          count
+            .required('Enter a whole number')
+            .matches(/^\d+$/, 'Enter a whole number'),
+        otherwise: count => count.default('0'),
+      })
       .required(),
     // Zero is a value, not a blank: zero months falling due at the end of that month is the
     // idiomatic way to say "the end of the month the request arrived in".

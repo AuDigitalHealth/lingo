@@ -48,10 +48,12 @@ import org.springframework.stereotype.Service;
  *       external requestors, so no requestor's SLA is silently missed when several are attached.
  *   <li>If there is no external requestor, or none of them carry a date, the ticket's created date
  *       is used instead.
- *   <li>{@link DueDateRule#CURRENT_RELEASE_END} looks the requested date up in the release
- *       calendar: a request made inside a release window is due when that release ships. A request
- *       made outside every window, or made at a site whose release dates are not filled in, falls
- *       through to the offset — an unconfigured calendar must not leave tickets with no due date.
+ *   <li>{@link DueDateRule#RELEASE_END} looks the requested date up in the release calendar, then
+ *       counts the priority's {@code releasesAfter} releases on from there: with 0, a request made
+ *       inside a release window is due when that release ships; with 1, when the release after it
+ *       ships. A request made outside every window, made at a site whose release dates are not
+ *       filled in, or counting past the last release set up so far, falls through to the offset —
+ *       an unconfigured calendar must not leave tickets with no due date.
  *   <li>{@link DueDateRule#OFFSET} shifts the requested date by the offset and snaps it. "The end
  *       of next month" is one month, rounded to the end of the month.
  *   <li>The calculation only ever <em>fills a blank</em> due date. A due date already on the ticket
@@ -120,29 +122,52 @@ public class TicketDueDateService {
 
     LocalDate requestedDate = resolveRequestedDate(ticket);
 
-    if (priorityBucket.getDueDateRule() == DueDateRule.CURRENT_RELEASE_END) {
-      Optional<LocalDate> releaseEnd = endOfReleaseCovering(requestedDate);
-      if (releaseEnd.isPresent()) {
-        return releaseEnd;
-      }
-    }
-    return applyOffset(requestedDate, priorityBucket);
+    Optional<LocalDate> releaseEnd =
+        switch (Objects.requireNonNullElse(priorityBucket.getDueDateRule(), DueDateRule.OFFSET)) {
+          case RELEASE_END ->
+              releaseCovering(requestedDate)
+                  .flatMap(release -> releaseCountedOn(release, releasesAfter(priorityBucket)))
+                  .map(this::endDateOf);
+          case OFFSET -> Optional.empty();
+        };
+    return releaseEnd.isPresent() ? releaseEnd : applyOffset(requestedDate, priorityBucket);
   }
 
   /**
-   * Finds the end date of the release whose window covers the given day, if any.
+   * Finds the release whose window covers the given day, if any.
    *
    * <p>Returns empty when no release is configured with both endpoints, or when the day falls in
    * the gap between two of them — both are "the release calendar cannot answer this", which the
    * caller turns into the priority's offset.
    */
-  private Optional<LocalDate> endOfReleaseCovering(LocalDate day) {
+  private Optional<Iteration> releaseCovering(LocalDate day) {
     Instant dayStart = day.atStartOfDay(businessZoneId).toInstant();
     Instant dayEndExclusive = day.plusDays(1).atStartOfDay(businessZoneId).toInstant();
-    return iterationRepository.findCoveringDay(dayStart, dayEndExclusive).stream()
-        .findFirst()
-        .map(Iteration::getEndDate)
-        .map(endDate -> endDate.atZone(businessZoneId).toLocalDate());
+    return iterationRepository.findCoveringDay(dayStart, dayEndExclusive).stream().findFirst();
+  }
+
+  /**
+   * Counts {@code count} releases on from the given one: 0 is the release itself, 1 the release
+   * after it. Returns empty when fewer than {@code count} later releases have been set up yet,
+   * which the caller turns into the priority's offset.
+   */
+  private Optional<Iteration> releaseCountedOn(Iteration release, int count) {
+    if (count == 0) {
+      return Optional.of(release);
+    }
+    return iterationRepository.findAfter(release.getStartDate(), release.getEndDate()).stream()
+        .skip(count - 1L)
+        .findFirst();
+  }
+
+  /** Read null-tolerantly, for the same reason as the unit and rounding in {@link #applyOffset}. */
+  private static int releasesAfter(PriorityBucket priorityBucket) {
+    return Math.max(0, Objects.requireNonNullElse(priorityBucket.getReleasesAfter(), 0));
+  }
+
+  /** The calendar day a release ships on, in the business zone. */
+  private LocalDate endDateOf(Iteration release) {
+    return release.getEndDate().atZone(businessZoneId).toLocalDate();
   }
 
   /**

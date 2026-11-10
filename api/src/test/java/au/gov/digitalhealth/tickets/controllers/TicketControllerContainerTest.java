@@ -52,7 +52,6 @@ import com.github.tomakehurst.wiremock.WireMockServer;
 import io.restassured.http.ContentType;
 import java.time.LocalDate;
 import java.time.ZoneId;
-import java.time.temporal.TemporalAdjusters;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Optional;
@@ -695,7 +694,7 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
                 .fieldValues(artgIds)
                 .externalRequestors(List.of("TGA"))
                 .dateRequested(dateRequested)
-                .priorityBucketName("2")
+                .priorityBucketName("3")
                 .comment("https://jira.example.org/browse/TS-1959")
                 .build());
 
@@ -704,16 +703,14 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
     Assertions.assertTrue(response.getSkippedAdditionalFieldValues().isEmpty());
 
     for (TicketBacklogDto created : response.getCreatedTickets()) {
-      Assertions.assertEquals("2", created.getPriorityBucket().getName());
-      // Priority 2 is due at the end of the month after the request date the batch supplied.
+      Assertions.assertEquals("3", created.getPriorityBucket().getName());
+      // Priority 3 is due 180 days after the request date the batch supplied.
       //
-      // Priority 2 rather than 1 because 1 follows the release calendar (#1949), so the date it
-      // derives depends on which iterations happen to exist in the container when this test runs.
-      // The calendar rule has its own coverage in TicketDueDateServiceTest, against a mocked
-      // repository; what this test is for is that the batch's metadata reaches the ticket at all.
-      Assertions.assertEquals(
-          dateRequested.plusMonths(1).with(TemporalAdjusters.lastDayOfMonth()),
-          created.getDueDate());
+      // Priority 3 rather than 1 or 2 because those follow the release calendar (#1949), so the
+      // date they derive depends on which iterations happen to exist in the container when this
+      // test runs. The calendar rules have their own coverage in TicketDueDateServiceTest, against
+      // a mocked repository; what this test is for is that the batch's metadata reaches the ticket.
+      Assertions.assertEquals(dateRequested.plusDays(180), created.getDueDate());
       Assertions.assertEquals(
           dateRequested,
           created.getExternalRequestors().stream()
@@ -747,15 +744,14 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
                 .fieldValues(List.of(artgId))
                 .externalRequestors(List.of("TGA"))
                 .dateRequested(LocalDate.now().minusDays(3))
-                .priorityBucketName("2")
+                .priorityBucketName("3")
                 .build());
 
     Assertions.assertEquals(1, firstResponse.getCreatedTickets().size());
     Long ticketId = firstResponse.getCreatedTickets().get(0).getId();
-    // Priority 2 is one month rounded to the end of the month (V1_43), not the 60 day offset
-    // V1_42 first seeded it with.
+    // Priority 3 is a plain 180 day offset; 1 and 2 follow the release calendar (#1949).
     Assertions.assertEquals(
-        LocalDate.now().minusDays(3).plusMonths(1).with(TemporalAdjusters.lastDayOfMonth()),
+        LocalDate.now().minusDays(3).plusDays(180),
         firstResponse.getCreatedTickets().get(0).getDueDate());
 
     LocalDate explicitDueDate = LocalDate.now().plusDays(7);
@@ -775,7 +771,7 @@ public class TicketControllerContainerTest extends TicketTestBaseContainer {
 
     TicketBacklogDto updated = secondResponse.getUpdatedTickets().get(0);
     Assertions.assertEquals(ticketId, updated.getId());
-    Assertions.assertEquals("2", updated.getPriorityBucket().getName());
+    Assertions.assertEquals("3", updated.getPriorityBucket().getName());
     Assertions.assertEquals(explicitDueDate, updated.getDueDate());
     Assertions.assertTrue(
         ticketService.findTicket(ticketId).getComments().stream()

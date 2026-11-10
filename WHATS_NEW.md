@@ -14,6 +14,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- When you change the priority of a ticket that already has a due date, you are now asked whether to change the due date to the one the new priority gives, or keep the date it has.
 - You can now filter the backlog on labels a ticket has and labels it does not have. The **Labels** filter has a **Has** list, for any or all of its labels, and a **Has none of** list. For example, you can find tickets labelled AMT but not MC. **External Requesters** works the same way.
 - You can now show tickets that match one set of filters or another. Choose **+ OR group** above the backlog to start a second set of column filters. A saved filter keeps its groups.
 - You can now undo and redo while writing a ticket comment, with Ctrl+Z and Ctrl+Shift+Z (Cmd+Z and Cmd+Shift+Z on a Mac).
@@ -26,13 +27,16 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
 
 ### Changed
+- Priority 2 tickets are now due at the end of the release after the one the request came in during. If no release covers the request date, or the next release has not been set up yet, the due date is 60 days after the request.
+- On the **Edit Priorities** page, a priority that follows releases now has a **Releases after the request's release** box. Enter 0 for the release the request came in during, 1 for the release after it, 2 for the one after that, and so on.
+- A priority's time allowed can now be set in days, weeks or months, and can be rounded to the end of the month.
+- Priority 1 tickets are now due at the end of the release that the request came in during. If no release covers that date, the due date falls back to the end of the following month.
 - The quick search now narrows the backlog together with your column filters, rather than adding to them.
 - Saved filters now remember the quick search text, and put it back in the box when you load them.
 - A saved filter that used **Not Equals** with **Match All** on labels or external requesters still works. You can no longer edit that rule, only remove it.
-- A priority's time allowed can now be set in days, weeks or months, and can be rounded to the end of the month. Priorities 1 and 2 are now due at the end of the month after the request came in.
-- Priority 1 tickets are now due at the end of the release that the request came in during. If no release covers that date, the due date falls back to the end of the following month.
 
 ### Fixed
+- Fixed dates on a ticket showing month first for some people. They now always show as day/month/year.
 - Fixed a concept added back to a reference set, after having been removed from it, being added a second time instead of its original entry being restored. The duplicate showed up as a validation failure about the reference set snapshot. Entries already duplicated are not corrected by this, and need tidying up separately.
 - Tasks that are **Ready For Review** in the Authoring Platform now show with their own icon in the task list, rather than looking deleted. A new task status added by SNOMED International in future will no longer stop the task list loading.
 - Fixed the Labels and External Requesters filters ignoring **Unassigned** when other values were picked too. Asking for all of **Unassigned** and a label now finds no tickets, because no ticket can be both.

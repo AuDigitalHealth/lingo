@@ -28,7 +28,8 @@
 --
 -- While filling batch A in, the due date field is worth watching before you clear it: with the
 -- request date on 15/07/2026 it should read 25/09/2026 for priority 1 (the release calendar),
--- 31/08/2026 for priority 2 (the end of next month) and 11/01/2027 for priority 3 (180 days).
+-- 18/12/2026 for priority 2 (the end of the release after, 20261218) and 11/01/2027 for priority 3
+-- (180 days).
 -- That preview is the screen mirroring the backend's rule rather than assuming a day offset.
 --
 -- New ARTG IDs -- ones with no ticket yet -- are deliberately NOT part of this seed. Creating a
@@ -77,7 +78,7 @@ DELETE FROM priority_bucket_aud                WHERE id >= 9000;
 DELETE FROM priority_bucket                    WHERE id >= 9000;
 
 -- ---------------------------------------------------------------------------------------------
--- Priority rules, reset to exactly what V1_43 seeds.
+-- Priority rules, reset to exactly what V1_43 and V1_46 seed.
 --
 -- Priorities 1 to 4 are migration rows, not seed rows, so they sit below the id >= 9000 range and
 -- survive the teardown -- including any edit made through the Edit Priorities settings page, and
@@ -85,16 +86,16 @@ DELETE FROM priority_bucket                    WHERE id >= 9000;
 -- arithmetic on these four values, so the seed restates them rather than trusting what it finds.
 -- ---------------------------------------------------------------------------------------------
 UPDATE priority_bucket
-   SET due_date_rule = 'CURRENT_RELEASE_END', sla_offset = 1, sla_offset_unit = 'MONTHS', sla_rounding = 'END_OF_MONTH'
+   SET due_date_rule = 'RELEASE_END', releases_after = 0, sla_offset = 1, sla_offset_unit = 'MONTHS', sla_rounding = 'END_OF_MONTH'
  WHERE name = '1';
 UPDATE priority_bucket
-   SET due_date_rule = 'OFFSET', sla_offset = 1, sla_offset_unit = 'MONTHS', sla_rounding = 'END_OF_MONTH'
+   SET due_date_rule = 'RELEASE_END', releases_after = 1, sla_offset = 60, sla_offset_unit = 'DAYS', sla_rounding = 'NONE'
  WHERE name = '2';
 UPDATE priority_bucket
-   SET due_date_rule = 'OFFSET', sla_offset = 180, sla_offset_unit = 'DAYS', sla_rounding = 'NONE'
+   SET due_date_rule = 'OFFSET', releases_after = 0, sla_offset = 180, sla_offset_unit = 'DAYS', sla_rounding = 'NONE'
  WHERE name = '3';
 UPDATE priority_bucket
-   SET due_date_rule = 'OFFSET', sla_offset = 360, sla_offset_unit = 'DAYS', sla_rounding = 'NONE'
+   SET due_date_rule = 'OFFSET', releases_after = 0, sla_offset = 360, sla_offset_unit = 'DAYS', sla_rounding = 'NONE'
  WHERE name = '4';
 
 -- ---------------------------------------------------------------------------------------------

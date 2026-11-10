@@ -73,9 +73,10 @@ VALUES
 -- ---------------------------------------------------------------------------------------------
 -- Extra priorities.
 --
--- V1_43 already seeds the four production rules -- 1 follows the release calendar with an end of
--- next month fallback, 2 is end of next month outright, 3 and 4 are 180 and 360 day offsets -- so
--- those are left exactly as the migration left them and are what the tickets below exercise.
+-- V1_43 and V1_46 already seed the four production rules -- 1 follows the release calendar with an
+-- end of next month fallback, 2 is the end of the release after, falling back to 60 days, 3 and 4
+-- are 180 and 360 day offsets -- so those are left exactly as the migrations left them and are what
+-- the tickets below exercise.
 --
 -- These two cover the edges no production priority reaches.
 -- ---------------------------------------------------------------------------------------------
@@ -85,7 +86,7 @@ VALUES
     -- Follows the release calendar with no fallback at all: a request outside every window must
     -- come back with no due date rather than a date derived from a null.
     (9001, 0, 'Release only', 'Release end, and nothing if the request misses every window', 5,
-     'CURRENT_RELEASE_END', NULL, 'DAYS', 'NONE', NOW(), NOW(), 'seed', 'seed'),
+     'RELEASE_END', NULL, 'DAYS', 'NONE', NOW(), NOW(), 'seed', 'seed'),
     -- Zero months rounded to the end of the month: "the end of the month the request arrived in".
     (9002, 0, 'End of month', 'Due at the end of the month the request arrived in', 6,
      'OFFSET', 0, 'MONTHS', 'END_OF_MONTH', NOW(), NOW(), 'seed', 'seed');
@@ -154,16 +155,16 @@ FROM (VALUES
      'Requested 26/09/2026, in the gap between releases. Set priority "Release only" -- expect the due date to stay blank.',
      NULL::bigint, NULL::text, NULL::date, TIMESTAMPTZ '2026-09-26 12:00+10'),
 
-    (9110::bigint, 'AMT-009110', 'End of next month, ignoring the release calendar',
-     'Requested 15/07/2026, inside 20260925. Set priority 2 -- expect 31/08/2026. Priority 2 does not consult the release calendar at all.',
+    (9110::bigint, 'AMT-009110', 'Priority 2 takes the release after',
+     'Requested 15/07/2026, inside 20260925. Set priority 2 -- expect 18/12/2026, the end of 20261218. Hotfix starts later but ends sooner than 20260925, so it is not the next release.',
      NULL::bigint, NULL::text, NULL::date, TIMESTAMPTZ '2026-07-16 12:00+10'),
 
     (9111::bigint, 'AMT-009111', 'End of the requesting month',
      'Requested 15/07/2026. Set priority "End of month" -- expect 31/07/2026.',
      NULL::bigint, NULL::text, NULL::date, TIMESTAMPTZ '2026-07-16 12:00+10'),
 
-    (9112::bigint, 'AMT-009112', 'Month arithmetic clamps to a shorter month',
-     'Requested 31/01/2026, which is inside release 20260327 -- but priority 2 never consults the release calendar. Set priority 2 -- expect 28/02/2026, because January has 31 days and February does not.',
+    (9112::bigint, 'AMT-009112', 'Priority 2 early in the year',
+     'Requested 31/01/2026, inside release 20260327. Set priority 2 -- expect 26/06/2026, the end of 20260626.',
      NULL::bigint, NULL::text, NULL::date, TIMESTAMPTZ '2026-02-01 12:00+10'),
 
     (9113::bigint, 'AMT-009113', 'Day offset still works unchanged',
@@ -177,7 +178,7 @@ FROM (VALUES
      9003::bigint, '1', DATE '2026-09-25', TIMESTAMPTZ '2026-07-16 12:00+10'),
 
     (9115::bigint, 'AMT-009115', 'Already prioritised, offset derived',
-     'Requested 15/07/2026 at priority 2, due date already derived as 31/08/2026.',
+     'Requested 15/07/2026 at priority 2, due date set as 31/08/2026 under the old end of next month rule. Priority 2 now gives 18/12/2026.',
      9003::bigint, '2', DATE '2026-08-31', TIMESTAMPTZ '2026-07-16 12:00+10')
 ) AS v(id, ticket_number, title, description, iteration_id, priority_name, due_date, created);
 

@@ -225,7 +225,7 @@ class TicketDueDateServiceTest {
         Arguments.of(3, SlaOffsetUnit.DAYS, SlaRounding.NONE, LocalDate.of(2026, 1, 18)),
         Arguments.of(2, SlaOffsetUnit.WEEKS, SlaRounding.NONE, LocalDate.of(2026, 1, 29)),
         Arguments.of(1, SlaOffsetUnit.MONTHS, SlaRounding.NONE, LocalDate.of(2026, 2, 15)),
-        // "The end of next month" — the rule priority 2 runs on, and priority 1 falls back to.
+        // "The end of next month" — the rule priority 1 falls back to.
         Arguments.of(1, SlaOffsetUnit.MONTHS, SlaRounding.END_OF_MONTH, LocalDate.of(2026, 2, 28)),
         // Zero months rounded to the end of the month is "the end of the requesting month".
         Arguments.of(0, SlaOffsetUnit.MONTHS, SlaRounding.END_OF_MONTH, LocalDate.of(2026, 1, 31)),
@@ -326,10 +326,7 @@ class TicketDueDateServiceTest {
     when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of());
 
     PriorityBucket noFallback =
-        PriorityBucket.builder()
-            .name("release only")
-            .dueDateRule(DueDateRule.CURRENT_RELEASE_END)
-            .build();
+        PriorityBucket.builder().name("release only").dueDateRule(DueDateRule.RELEASE_END).build();
 
     Ticket ticket = ticketWithPriority(noFallback, REQUESTED);
 
@@ -411,6 +408,105 @@ class TicketDueDateServiceTest {
   }
 
   // ---------------------------------------------------------------------------
+  // Counting releases on from the request's release
+  // ---------------------------------------------------------------------------
+
+  private static final Iteration NOVEMBER =
+      release(LocalDate.of(2026, 10, 19), LocalDate.of(2026, 11, 17));
+
+  private static final Iteration DECEMBER =
+      release(LocalDate.of(2026, 11, 18), LocalDate.of(2026, 12, 17));
+
+  private static final Iteration JANUARY =
+      release(LocalDate.of(2026, 12, 18), LocalDate.of(2027, 1, 17));
+
+  /** The cases from testing on issue #1949, with the November and December 2026 releases. */
+  @ParameterizedTest(name = "a priority 2 request on {0} is due {1}")
+  @MethodSource("nextReleaseCases")
+  void aRequestInsideAReleaseWindowIsDueWhenTheFollowingReleaseShips(
+      LocalDate requested, LocalDate expected) {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of(NOVEMBER));
+    when(iterationRepository.findAfter(any(), any())).thenReturn(List.of(DECEMBER));
+
+    Ticket ticket = ticketWithPriority(nextReleasePriority(), requested);
+
+    assertThat(service.applyDueDateIfAbsent(ticket)).isTrue();
+    assertThat(ticket.getDueDate()).isEqualTo(expected);
+  }
+
+  static Stream<Arguments> nextReleaseCases() {
+    return Stream.of(
+        Arguments.of(LocalDate.of(2026, 10, 30), LocalDate.of(2026, 12, 17)),
+        Arguments.of(LocalDate.of(2026, 11, 1), LocalDate.of(2026, 12, 17)));
+  }
+
+  @Test
+  void looksForTheReleaseAfterTheOneTheRequestWasMadeIn() {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of(NOVEMBER));
+    when(iterationRepository.findAfter(any(), any())).thenReturn(List.of(DECEMBER));
+
+    service.applyDueDateIfAbsent(
+        ticketWithPriority(nextReleasePriority(), LocalDate.of(2026, 10, 30)));
+
+    verify(iterationRepository).findAfter(NOVEMBER.getStartDate(), NOVEMBER.getEndDate());
+  }
+
+  @Test
+  void aNextReleaseRequestOutsideEveryReleaseWindowFallsBackToTheOffset() {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of());
+
+    Ticket ticket = ticketWithPriority(nextReleasePriority(), LocalDate.of(2026, 10, 30));
+    service.applyDueDateIfAbsent(ticket);
+
+    assertThat(ticket.getDueDate()).isEqualTo(LocalDate.of(2026, 12, 29));
+    verify(iterationRepository, never()).findAfter(any(), any());
+  }
+
+  @Test
+  void aRequestInTheLastReleaseSetUpFallsBackToTheOffset() {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of(DECEMBER));
+    when(iterationRepository.findAfter(any(), any())).thenReturn(List.of());
+
+    Ticket ticket = ticketWithPriority(nextReleasePriority(), LocalDate.of(2026, 12, 1));
+    service.applyDueDateIfAbsent(ticket);
+
+    assertThat(ticket.getDueDate()).isEqualTo(LocalDate.of(2027, 1, 30));
+  }
+
+  @Test
+  void twoReleasesAfterIsDueWhenTheReleaseAfterTheFollowingOneShips() {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of(NOVEMBER));
+    when(iterationRepository.findAfter(any(), any())).thenReturn(List.of(DECEMBER, JANUARY));
+
+    Ticket ticket = ticketWithPriority(releasesAfterPriority(2, 60), LocalDate.of(2026, 10, 30));
+    service.applyDueDateIfAbsent(ticket);
+
+    assertThat(ticket.getDueDate()).isEqualTo(LocalDate.of(2027, 1, 17));
+  }
+
+  @Test
+  void countingPastTheLastReleaseSetUpFallsBackToTheOffset() {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of(NOVEMBER));
+    when(iterationRepository.findAfter(any(), any())).thenReturn(List.of(DECEMBER));
+
+    Ticket ticket = ticketWithPriority(releasesAfterPriority(2, 60), LocalDate.of(2026, 10, 30));
+    service.applyDueDateIfAbsent(ticket);
+
+    assertThat(ticket.getDueDate()).isEqualTo(LocalDate.of(2026, 12, 29));
+  }
+
+  @Test
+  void zeroReleasesAfterNeverLooksForALaterRelease() {
+    when(iterationRepository.findCoveringDay(any(), any())).thenReturn(List.of(NOVEMBER));
+
+    Ticket ticket = ticketWithPriority(releasePriority(), LocalDate.of(2026, 10, 30));
+    service.applyDueDateIfAbsent(ticket);
+
+    assertThat(ticket.getDueDate()).isEqualTo(LocalDate.of(2026, 11, 17));
+    verify(iterationRepository, never()).findAfter(any(), any());
+  }
+
+  // ---------------------------------------------------------------------------
   // Helpers
   // ---------------------------------------------------------------------------
 
@@ -445,15 +541,42 @@ class TicketDueDateServiceTest {
         .build();
   }
 
-  /** Priority 1 as V1_43 seeds it: the release calendar, falling back to the end of next month. */
+  /**
+   * Priority 1 as V1_43 and V1_46 seed it: the release the request landed in, falling back to the
+   * end of next month.
+   */
   private PriorityBucket releasePriority() {
     return PriorityBucket.builder()
         .name("1")
-        .dueDateRule(DueDateRule.CURRENT_RELEASE_END)
+        .dueDateRule(DueDateRule.RELEASE_END)
+        .releasesAfter(0)
         .slaOffset(1)
         .slaOffsetUnit(SlaOffsetUnit.MONTHS)
         .slaRounding(SlaRounding.END_OF_MONTH)
         .build();
+  }
+
+  /** Priority 2 as V1_46 seeds it: the release after, falling back to 60 days. */
+  private PriorityBucket nextReleasePriority() {
+    return releasesAfterPriority(1, 60);
+  }
+
+  private PriorityBucket releasesAfterPriority(int releasesAfter, int fallbackDays) {
+    return PriorityBucket.builder()
+        .name("releases after " + releasesAfter)
+        .dueDateRule(DueDateRule.RELEASE_END)
+        .releasesAfter(releasesAfter)
+        .slaOffset(fallbackDays)
+        .slaOffsetUnit(SlaOffsetUnit.DAYS)
+        .slaRounding(SlaRounding.NONE)
+        .build();
+  }
+
+  private static Iteration release(LocalDate startDate, LocalDate endDate) {
+    Iteration release = new Iteration();
+    release.setStartDate(startDate.atStartOfDay(BRISBANE_ZONE).toInstant());
+    release.setEndDate(endDate.atStartOfDay(BRISBANE_ZONE).toInstant());
+    return release;
   }
 
   private void givenReleaseEnding(LocalDate endDate) {

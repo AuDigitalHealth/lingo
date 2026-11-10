@@ -54,4 +54,28 @@ public interface IterationRepository extends JpaRepository<Iteration, Long> {
           + "ORDER BY i.endDate ASC, i.name ASC")
   List<Iteration> findCoveringDay(
       @Param("dayStart") Instant dayStart, @Param("dayEndExclusive") Instant dayEndExclusive);
+
+  /**
+   * Finds the releases that come after a given one, used to answer "which release is N releases
+   * after the one this request was made in?" (issue #1949).
+   *
+   * <p>A later release is one that both starts and ends after the given release. Requiring both
+   * keeps an overlapping or nested window from counting as "next", and does not depend on whether
+   * one release's end and the next one's start share an instant.
+   *
+   * <p>Ordered soonest-ending first, so the first result is the release that follows, the second
+   * the one after that, and so on. A release missing either endpoint is skipped, as in {@link
+   * #findCoveringDay}.
+   *
+   * @param startDate the start date of the release the request was made in
+   * @param endDate the end date of the release the request was made in
+   * @return the later releases, soonest-ending first
+   */
+  @Query(
+      "SELECT i FROM Iteration i "
+          + "WHERE i.startDate IS NOT NULL AND i.endDate IS NOT NULL "
+          + "AND i.startDate > :startDate AND i.endDate > :endDate "
+          + "ORDER BY i.endDate ASC, i.name ASC")
+  List<Iteration> findAfter(
+      @Param("startDate") Instant startDate, @Param("endDate") Instant endDate);
 }

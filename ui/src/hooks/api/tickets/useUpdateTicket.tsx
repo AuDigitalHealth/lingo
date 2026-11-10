@@ -196,7 +196,7 @@ export function useUpdateExternalRequestorDate() {
   return mutation;
 }
 interface UseUpdateTicketDueDateArguments {
-  ticket: Ticket;
+  ticket: Pick<Ticket, 'id' | 'ticketNumber'>;
   dueDate: string | null;
 }
 export function useUpdateTicketDueDate() {

@@ -27,12 +27,13 @@ public enum DueDateRule {
   OFFSET,
 
   /**
-   * The end date of the release the requested date falls inside, so the work is due when that
-   * release ships.
+   * The end date of a release counted from the one the requested date falls inside: the release
+   * itself when the priority's {@code releasesAfter} is 0, the release after it when it is 1, and
+   * so on. The work is due when that release ships.
    *
-   * <p>Falls back to {@link #OFFSET} when the requested date is outside every release window, or
-   * when no release has both a start and an end date recorded — an unconfigured release calendar
-   * must not leave tickets with no due date at all.
+   * <p>Falls back to {@link #OFFSET} when the requested date is outside every release window, when
+   * no release has both a start and an end date recorded, or when not enough later releases have
+   * been set up yet — an unconfigured release calendar must not leave tickets with no due date.
    */
-  CURRENT_RELEASE_END
+  RELEASE_END
 }

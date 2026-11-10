@@ -33,6 +33,8 @@ import {
   useAllLabels,
   useAllTaskAssociations,
 } from '../../../../hooks/api/useInitializeTickets.tsx';
+import dayjs from 'dayjs';
+import { DATE_FORMAT } from '../../../../utils/helpers/dateUtils.ts';
 
 interface TicketFieldsProps {
   ticket?: Ticket;
@@ -127,11 +129,7 @@ export default function TicketFields({
                   variant="caption"
                   data-testid="ticket-due-date-value"
                 >
-                  {new Date(ticket.dueDate).toLocaleDateString(undefined, {
-                    day: '2-digit',
-                    month: '2-digit',
-                    year: '2-digit',
-                  })}
+                  {dayjs(ticket.dueDate).format(DATE_FORMAT)}
                 </Typography>
               </Grid>
             )}

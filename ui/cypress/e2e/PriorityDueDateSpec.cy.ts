@@ -98,11 +98,8 @@ function shownOnBulkImport(date: Date) {
 
 // How the ticket drawer shows a due date (see DueDateSpec).
 function displayedDueDate(isoDate: string) {
-  return new Date(isoDate).toLocaleDateString(undefined, {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-  });
+  const [year, month, day] = isoDate.split('-');
+  return `${day}/${month}/${year}`;
 }
 
 describe('Priority Due Date Spec', () => {
@@ -164,16 +161,43 @@ describe('Priority Due Date Spec', () => {
       });
     });
 
-    it('leaves a due date the ticket already has', () => {
+    it('keeps a due date the ticket already has when asked to', () => {
       const set = '2031-03-14';
       priority('ten-days', { slaOffset: 10 }).then(bucket => {
         createTicketViaApi(`e2e-priority-due-${stamp}`).then(t => {
           ticket = t;
           setDueDateViaApi(t.id, set);
           choosePriority(t, bucket.name);
+          cy.get('[data-testid="confirmation-modal-reverse-button"]')
+            .should('have.text', `Keep ${displayedDueDate(set)}`)
+            .click();
           cy.request<Ticket>(`/api/tickets/ticketNumber/${t.ticketNumber}`)
             .its('body.dueDate')
             .should('eq', set);
+        });
+      });
+    });
+
+    it('replaces a due date the ticket already has when asked to', () => {
+      const set = '2031-03-14';
+      priority('ten-days', { slaOffset: 10 }).then(bucket => {
+        createTicketViaApi(`e2e-priority-due-${stamp}`).then(t => {
+          ticket = t;
+          const expected = addDays(brisbaneDay(t.created), 10);
+          setDueDateViaApi(t.id, set);
+          choosePriority(t, bucket.name);
+          cy.intercept('PUT', '/api/tickets/*/dueDate').as('putDueDate');
+          cy.get('[data-testid="confirmation-modal-action-button"]')
+            .should('have.text', `Change to ${displayedDueDate(expected)}`)
+            .click();
+          cy.wait('@putDueDate')
+            .its('request.body')
+            .should('deep.equal', { dueDate: expected });
+          cy.get('#ticket-fields-edit-close').click();
+          cy.get('[data-testid="ticket-due-date-value"]').should(
+            'have.text',
+            displayedDueDate(expected),
+          );
         });
       });
     });

@@ -44,11 +44,8 @@ const IS_NULL = { key: 'duedate', operation: 'isNull', condition: 'and' };
 
 // Formats a due date the way TicketFields renders it.
 function displayedDueDate(isoDate: string) {
-  return new Date(isoDate).toLocaleDateString(undefined, {
-    day: '2-digit',
-    month: '2-digit',
-    year: '2-digit',
-  });
+  const [year, month, day] = isoDate.split('-');
+  return `${day}/${month}/${year}`;
 }
 
 describe('Due Date Spec', () => {

@@ -48,6 +48,8 @@ import { LabelTypeItemDisplay } from '../components/grid/CustomTicketLabelSelect
 import { capitalize } from '@mui/material';
 import AvatarWithTooltip from '../../../components/AvatarWithTooltip';
 import { ExternalRequestorItemDisplay } from '../components/grid/CustomTicketExternalRequestorSelection';
+import dayjs from 'dayjs';
+import { DATE_FORMAT } from '../../../utils/helpers/dateUtils.ts';
 
 interface TicketHistoryProps {
   ticketHistory: TicketHistoryEntryDto[] | undefined;
@@ -56,8 +58,7 @@ interface TicketHistoryProps {
 
 // Helper function to format timestamp
 const formatTimestamp = (timestamp: string): string => {
-  const date = new Date(timestamp);
-  return date.toLocaleDateString();
+  return dayjs(timestamp).format(DATE_FORMAT);
 };
 
 // Helper function to get color for change type
@@ -514,7 +515,7 @@ const formatAdditionalFieldValue = (value: string) => {
       const date = new Date(match);
       // Check if the date is valid
       if (!isNaN(date.getTime())) {
-        return date.toLocaleDateString();
+        return dayjs(date).format(DATE_FORMAT);
       }
       return match; // Return original if invalid date
     } catch (error) {

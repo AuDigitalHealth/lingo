@@ -44,6 +44,13 @@ public class PriorityBucketDto extends BaseAuditableDto implements Serializable 
   private DueDateRule dueDateRule;
 
   /**
+   * Under {@link DueDateRule#RELEASE_END}, how many releases after the one the request landed in
+   * the ticket is due: 0 is that release, 1 the one after it. Null is read as 0. Ignored by the
+   * other rules.
+   */
+  private Integer releasesAfter;
+
+  /**
    * SLA offset used to derive a ticket's due date from its requested date, counted in {@link
    * #slaOffsetUnit}. Null opts the priority out of due date calculation.
    */

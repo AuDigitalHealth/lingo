@@ -28,7 +28,9 @@ import au.gov.digitalhealth.tickets.repository.TicketRepository;
 import au.gov.digitalhealth.tickets.service.PriorityBucketService;
 import au.gov.digitalhealth.tickets.service.TicketDueDateService;
 import au.gov.digitalhealth.tickets.service.TicketServiceImpl;
+import jakarta.annotation.Nullable;
 import jakarta.transaction.Transactional;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Objects;
 import java.util.Optional;
@@ -106,6 +108,9 @@ public class PriorityBucketController {
             .description(priorityBucketDto.getDescription())
             .dueDateRule(
                 Objects.requireNonNullElse(priorityBucketDto.getDueDateRule(), DueDateRule.OFFSET))
+            .releasesAfter(
+                PriorityBucketService.requireValidReleasesAfter(
+                    priorityBucketDto.getReleasesAfter()))
             .slaOffset(priorityBucketDto.getSlaOffset())
             .slaOffsetUnit(
                 Objects.requireNonNullElse(
@@ -212,6 +217,31 @@ public class PriorityBucketController {
     // complete answer rather than deferring the problem to a nested association.
     return new ResponseEntity<>(
         Hibernate.unproxy(priorityBucket, PriorityBucket.class), HttpStatus.OK);
+  }
+
+  /** The due date a ticket's priority would give it; null when the priority derives none. */
+  public record CalculatedDueDate(@Nullable LocalDate dueDate) {}
+
+  /**
+   * The due date the ticket's current priority would give it, whatever due date it has now.
+   *
+   * <p>Setting a priority only fills a blank due date, so changing the priority of a ticket that
+   * already has one leaves the old date. The ticket screen calls this after a priority change to
+   * offer the author the recalculated date instead (issue #1949).
+   *
+   * <p>{@code @Transactional} for the same reason as {@link #addBucket}.
+   */
+  @Transactional
+  @GetMapping(value = "/api/tickets/{ticketId}/dueDate/calculated")
+  public CalculatedDueDate calculatedDueDate(@PathVariable Long ticketId) {
+    Ticket ticket =
+        ticketRepository
+            .findById(ticketId)
+            .orElseThrow(
+                () ->
+                    new ResourceNotFoundProblem(
+                        String.format("Ticket with ID %s not found", ticketId)));
+    return new CalculatedDueDate(ticketDueDateService.calculateDueDate(ticket).orElse(null));
   }
 
   @DeleteMapping(value = "/api/tickets/{ticketId}/priorityBuckets")

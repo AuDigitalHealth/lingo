@@ -16,6 +16,8 @@
 package au.gov.digitalhealth.tickets.controllers;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.equalTo;
+import static org.hamcrest.Matchers.nullValue;
 
 import au.gov.digitalhealth.tickets.DueDateRule;
 import au.gov.digitalhealth.tickets.SlaOffsetUnit;
@@ -34,6 +36,7 @@ import au.gov.digitalhealth.tickets.repository.TaskAssociationRepository;
 import au.gov.digitalhealth.tickets.repository.TicketExternalRequestorRepository;
 import au.gov.digitalhealth.tickets.repository.TicketRepository;
 import io.restassured.http.ContentType;
+import io.restassured.response.ValidatableResponse;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.util.ArrayList;
@@ -390,6 +393,61 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
     assertThat(reload(ticket).getDueDate()).isEqualTo(LocalDate.of(2026, 2, 28));
   }
 
+  /** The case from testing on issue #1949, with the November and December 2026 releases. */
+  @Test
+  void aNextReleaseRequestIsDueWhenTheFollowingReleaseShips() {
+    release("November 2026", LocalDate.of(2026, 10, 19), LocalDate.of(2026, 11, 17));
+    release("December 2026", LocalDate.of(2026, 11, 18), LocalDate.of(2026, 12, 17));
+    nextReleasePriority();
+
+    Ticket ticket = ticketWithRequestedDates(LocalDate.of(2026, 10, 30));
+    setPriority(ticket, "next release");
+
+    assertThat(reload(ticket).getDueDate()).isEqualTo(LocalDate.of(2026, 12, 17));
+  }
+
+  @Test
+  void aReleaseNestedInsideTheCurrentOneIsNotTheNextRelease() {
+    release("November 2026", LocalDate.of(2026, 10, 19), LocalDate.of(2026, 11, 17));
+    release("Hotfix", LocalDate.of(2026, 11, 2), LocalDate.of(2026, 11, 9));
+    release("December 2026", LocalDate.of(2026, 11, 18), LocalDate.of(2026, 12, 17));
+    nextReleasePriority();
+
+    Ticket ticket = ticketWithRequestedDates(LocalDate.of(2026, 10, 30));
+    setPriority(ticket, "next release");
+
+    assertThat(reload(ticket).getDueDate()).isEqualTo(LocalDate.of(2026, 12, 17));
+  }
+
+  @Test
+  void aNextReleaseRequestInTheLastReleaseSetUpFallsBackToTheOffset() {
+    release("December 2026", LocalDate.of(2026, 11, 18), LocalDate.of(2026, 12, 17));
+    nextReleasePriority();
+
+    Ticket ticket = ticketWithRequestedDates(LocalDate.of(2026, 12, 1));
+    setPriority(ticket, "next release");
+
+    assertThat(reload(ticket).getDueDate()).isEqualTo(LocalDate.of(2027, 1, 30));
+  }
+
+  @Test
+  void theCalculatedDueDateIgnoresTheDueDateAlreadySet() {
+    Ticket ticket = ticketWithRequestedDates(LocalDate.of(2026, 1, 15));
+    ticket.setDueDate(LocalDate.of(2026, 12, 25));
+    ticketRepository.save(ticket);
+    setPriority(ticket, "asap");
+
+    calculatedDueDate(ticket).body("dueDate", equalTo("2026-02-14"));
+    assertThat(reload(ticket).getDueDate()).isEqualTo(LocalDate.of(2026, 12, 25));
+  }
+
+  @Test
+  void theCalculatedDueDateIsNullWithoutAPriority() {
+    Ticket ticket = ticketWithRequestedDates(LocalDate.of(2026, 1, 15));
+
+    calculatedDueDate(ticket).body("dueDate", nullValue());
+  }
+
   @Test
   void overlappingReleasesResolveToTheSoonestDeadline() {
     release("Long window", LocalDate.of(2026, 1, 1), LocalDate.of(2026, 3, 27));
@@ -403,7 +461,7 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
   }
 
   @Test
-  void updatingAPriorityChangesItsRuleUnitAndRounding() {
+  void updatingAPriorityChangesItsRuleReleaseCountUnitAndRounding() {
     PriorityBucket existing = priorityBucketRepository.findByName("asap").orElseThrow();
 
     PriorityBucket updated =
@@ -414,7 +472,8 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
                 PriorityBucket.builder()
                     .name("asap")
                     .description("now follows the release calendar")
-                    .dueDateRule(DueDateRule.CURRENT_RELEASE_END)
+                    .dueDateRule(DueDateRule.RELEASE_END)
+                    .releasesAfter(2)
                     .slaOffset(1)
                     .slaOffsetUnit(SlaOffsetUnit.MONTHS)
                     .slaRounding(SlaRounding.END_OF_MONTH)
@@ -425,10 +484,26 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
             .extract()
             .as(PriorityBucket.class);
 
-    assertThat(updated.getDueDateRule()).isEqualTo(DueDateRule.CURRENT_RELEASE_END);
+    assertThat(updated.getDueDateRule()).isEqualTo(DueDateRule.RELEASE_END);
+    assertThat(updated.getReleasesAfter()).isEqualTo(2);
     assertThat(updated.getSlaOffset()).isEqualTo(1);
     assertThat(updated.getSlaOffsetUnit()).isEqualTo(SlaOffsetUnit.MONTHS);
     assertThat(updated.getSlaRounding()).isEqualTo(SlaRounding.END_OF_MONTH);
+  }
+
+  @Test
+  void aNegativeReleaseCountIsRefused() {
+    withAuth()
+        .contentType(ContentType.JSON)
+        .when()
+        .body(
+            "{\"name\": \"backwards\", \"orderIndex\": 4, \"dueDateRule\": \"RELEASE_END\","
+                + " \"releasesAfter\": -1}")
+        .post(this.getSnomioLocation() + "/api/tickets/priorityBuckets")
+        .then()
+        .statusCode(400);
+
+    assertThat(priorityBucketRepository.findByName("backwards")).isEmpty();
   }
 
   @Test
@@ -447,6 +522,7 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
             .as(PriorityBucket.class);
 
     assertThat(created.getDueDateRule()).isEqualTo(DueDateRule.OFFSET);
+    assertThat(created.getReleasesAfter()).isZero();
     assertThat(created.getSlaOffsetUnit()).isEqualTo(SlaOffsetUnit.DAYS);
     assertThat(created.getSlaRounding()).isEqualTo(SlaRounding.NONE);
 
@@ -571,6 +647,14 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
         .statusCode(200);
   }
 
+  private ValidatableResponse calculatedDueDate(Ticket ticket) {
+    return withAuth()
+        .when()
+        .get(this.getSnomioLocation() + "/api/tickets/" + ticket.getId() + "/dueDate/calculated")
+        .then()
+        .statusCode(200);
+  }
+
   private Ticket reload(Ticket ticket) {
     return ticketRepository.findById(ticket.getId()).orElseThrow();
   }
@@ -605,14 +689,30 @@ class PriorityBucketControllerTest extends TicketTestBaseLocal {
             .build());
   }
 
-  /** Priority 1 as V1_43 seeds it: the release calendar, falling back to the end of next month. */
+  /** Priority 2 as V1_46 seeds it: the release after, falling back to 60 days. */
+  private PriorityBucket nextReleasePriority() {
+    return priorityBucketRepository.save(
+        PriorityBucket.builder()
+            .name("next release")
+            .description("due when the following release ships")
+            .orderIndex(4)
+            .dueDateRule(DueDateRule.RELEASE_END)
+            .releasesAfter(1)
+            .slaOffset(60)
+            .slaOffsetUnit(SlaOffsetUnit.DAYS)
+            .slaRounding(SlaRounding.NONE)
+            .build());
+  }
+
+  /** Priority 1 as V1_46 seeds it: the release calendar, falling back to the end of next month. */
   private PriorityBucket releaseBoundPriority() {
     return priorityBucketRepository.save(
         PriorityBucket.builder()
             .name("release bound")
             .description("due when the release ships")
             .orderIndex(4)
-            .dueDateRule(DueDateRule.CURRENT_RELEASE_END)
+            .dueDateRule(DueDateRule.RELEASE_END)
+            .releasesAfter(0)
             .slaOffset(1)
             .slaOffsetUnit(SlaOffsetUnit.MONTHS)
             .slaRounding(SlaRounding.END_OF_MONTH)

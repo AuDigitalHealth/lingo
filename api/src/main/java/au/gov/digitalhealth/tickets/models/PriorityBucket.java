@@ -80,6 +80,15 @@ public class PriorityBucket extends BaseAuditableEntity {
   private DueDateRule dueDateRule = DueDateRule.OFFSET;
 
   /**
+   * Under {@link DueDateRule#RELEASE_END}, how many releases after the one the request landed in
+   * the ticket is due: 0 is that release, 1 the one after it (issue #1949). Ignored by the other
+   * rules. Defaulted, never null, never negative — see {@link #dueDateRule}.
+   */
+  @Column(name = "releases_after", nullable = false)
+  @Builder.Default
+  private Integer releasesAfter = 0;
+
+  /**
    * Service-level-agreement offset for this priority, counted in {@link #slaOffsetUnit}. The
    * ticket's due date is the requested date plus this offset, snapped by {@link #slaRounding}
    * (issue #1949).
@@ -116,6 +125,9 @@ public class PriorityBucket extends BaseAuditableEntity {
   private void applyDefaults() {
     if (dueDateRule == null) {
       dueDateRule = DueDateRule.OFFSET;
+    }
+    if (releasesAfter == null) {
+      releasesAfter = 0;
     }
     if (slaOffsetUnit == null) {
       slaOffsetUnit = SlaOffsetUnit.DAYS;
