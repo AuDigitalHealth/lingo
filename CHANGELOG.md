@@ -10,9 +10,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
-## [Unreleased]
+## [1.4.11] - 2026-11-10
 - Fixed clicking a ticket in a task list throwing the author over to the backlog. The Tickets column in `TasksList` linked to an absolute `/dashboard/tickets/backlog/individual/:ticketNumber`, so from My Tasks, Tasks, Tasks Requiring Review or the Task Details table on the task edit page, opening a ticket navigated away from the page the author was working on. A ticket now opens in a drawer over the current page, which is what `/individual/:ticketNumber` means everywhere else in the app. The task-list pages get three *additional* sibling routes rather than a `/*` on the existing ones — an earlier attempt added the splat and changed how the three ranked against each other, which stopped My Tasks loading — so `/dashboard/tasks`, `/all` and `/needReview` still match exactly as before. The task edit page needed no routing change: its route already carries a splat, so a second `<Routes>` renders the drawer while the first keeps the task view mounted underneath on its `*` match, the same shape `TaskTicket` already uses. Opening in place is opt-in via a new `openTicketInPlace` prop, so the ECL refset task lists — which have no such route — keep their existing backlog link. (#2070)
-- No updates yet.
 
 
 ## [1.4.10] - 2026-11-10
