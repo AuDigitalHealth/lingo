@@ -10,6 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
+## [Unreleased]
+- No updates yet.
+
+
 ## [1.4.10] - 2026-11-10
 - Enabled undo and redo in the ticket comment editor — Ctrl/Cmd+Z and Ctrl/Cmd+Shift+Z (and Ctrl+Y). Undo is a ProseMirror plugin rather than built-in editor behaviour, so without it the editor kept no history at all and the shortcut did nothing. `useExtensions` builds the Tiptap extension set by hand rather than using StarterKit — its own comment says it "incorporates all of the functionality that's part of starter-kit" — but the history extension was the one omission, and the array still ended with the comment marking where it should go. Tiptap 3 moved it out of `@tiptap/extension-history` and exports it as `UndoRedo` from `@tiptap/extensions`, which had to be added as a direct dependency: it was already present transitively via starter-kit, but pnpm's strict layout means a transitive package cannot be imported. (#2068)
 - Fixed the AMT Precise Active Ingredient dropdown offering nothing when the active ingredient has no subtypes — reported for an iron injectable with active ingredient Ferric carboxymaltose, where the field was empty. Its ECL used `<@parent`, strict descendants, which excludes the active ingredient itself, so a substance with no subtypes and nothing modelled as a modification of it yielded no options at all. It now uses `<<@parent`, matching the Basis of Strength Substance field beside it and both equivalent NMPC fields — AMT's precise ingredient was the only one of the four using `<`. Verified against UAT: Ferric carboxymaltose went from 0 options to 1, and Amoxicillin, where the precise ingredients legitimately differ, went from 3 to 4 — growing by exactly the parent, with the existing options unaffected. (#1837)
