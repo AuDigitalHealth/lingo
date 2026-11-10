@@ -140,6 +140,45 @@ export const browserRouter = createBrowserRouter(
             }
           />
 
+          {/*
+            A ticket opened from a task list's Tickets column renders as a drawer over the list.
+            These are separate sibling routes rather than a /* on the routes above, so the
+            existing /dashboard/tasks, /all and /needReview paths keep matching exactly as before.
+          */}
+          <Route
+            path="/dashboard/tasks/individual/:ticketNumber"
+            element={
+              <TasksDisplay
+                path=""
+                heading="My Tasks"
+                displayProject={false}
+                taskCreateRedirectUrl="/dashboard/tasks/edit"
+              />
+            }
+          />
+          <Route
+            path="/dashboard/tasks/all/individual/:ticketNumber"
+            element={
+              <TasksDisplay
+                path="/all"
+                heading="Tasks"
+                displayProject={false}
+                taskCreateRedirectUrl="/dashboard/tasks/edit"
+              />
+            }
+          />
+          <Route
+            path="/dashboard/tasks/needReview/individual/:ticketNumber"
+            element={
+              <TasksDisplay
+                path="/needReview"
+                heading="Tasks Requiring Review"
+                displayProject={false}
+                taskCreateRedirectUrl="/dashboard/tasks/edit"
+              />
+            }
+          />
+
           <Route
             path="/dashboard/tasks/edit/:branchKey/*"
             element={<TaskEditLayout />}

@@ -36,6 +36,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - A saved filter that used **Not Equals** with **Match All** on labels or external requesters still works. You can no longer edit that rule, only remove it.
 
 ### Fixed
+- Fixed clicking a ticket on My Tasks, Tasks, Tasks Requiring Review or the task page taking you to the backlog. The ticket now opens in a panel over the page you were on, so you keep your place.
 - Fixed dates on a ticket showing month first for some people. They now always show as day/month/year.
 - Fixed a concept added back to a reference set, after having been removed from it, being added a second time instead of its original entry being restored. The duplicate showed up as a validation failure about the reference set snapshot. Entries already duplicated are not corrected by this, and need tidying up separately.
 - Tasks that are **Ready For Review** in the Authoring Platform now show with their own icon in the task list, rather than looking deleted. A new task status added by SNOMED International in future will no longer stop the task list loading.

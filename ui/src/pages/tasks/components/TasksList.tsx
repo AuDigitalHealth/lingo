@@ -16,7 +16,7 @@ import {
   UserDetails,
 } from '../../../types/task.ts';
 import { Card, Chip, Grid } from '@mui/material';
-import { Link } from 'react-router-dom';
+import { Link, useLocation } from 'react-router-dom';
 
 import { ReactNode, useEffect, useMemo, useState } from 'react';
 import statusToColor from '../../../utils/statusToColor.ts';
@@ -43,6 +43,7 @@ import { useJiraUsers } from '../../../hooks/api/useInitializeJiraUsers.tsx';
 import { useFieldBindings } from '../../../hooks/api/useInitializeConfig.tsx';
 import { getAllKeyValueMapForTheKey } from '../../../utils/helpers/FieldBindingUtils.ts';
 import { Project } from '../../../types/Project.ts';
+import { buildTicketLink } from './ticketLink.ts';
 
 interface TaskListProps {
   propTasks: Task[];
@@ -53,6 +54,8 @@ interface TaskListProps {
   showActionBar?: boolean;
   displayProject?: boolean;
   displayTickets?: boolean;
+  /** Host page renders a TicketDrawer on an /individual/:ticketNumber sibling route. */
+  openTicketInPlace?: boolean;
   isSnodineList?: boolean;
   taskCreateRedirectUrl: string;
   projectOptions?: Project[];
@@ -86,12 +89,14 @@ function TasksList({
   naked = false,
   showActionBar = true,
   displayTickets = true,
+  openTicketInPlace = false,
   isSnodineList = false,
   displayProject,
   taskCreateRedirectUrl,
   projectOptions,
 }: TaskListProps) {
   const { jiraUsers } = useJiraUsers();
+  const location = useLocation();
   const { taskAssociationsData } = useAllTaskAssociations();
   const { applicationConfig } = useApplicationConfigStore();
   const { fieldBindings } = useFieldBindings(applicationConfig.apDefaultBranch);
@@ -183,7 +188,11 @@ function TasksList({
         <>
           {associatedTickets.map((associatedTicket, index) => (
             <Link
-              to={`/dashboard/tickets/backlog/individual/${associatedTicket.ticketNumber}`}
+              to={buildTicketLink(
+                location.pathname,
+                associatedTicket.ticketNumber,
+                openTicketInPlace,
+              )}
               className={'task-details-link'}
               key={associatedTicket.ticketNumber}
             >
