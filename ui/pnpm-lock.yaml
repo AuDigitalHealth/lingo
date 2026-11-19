@@ -22,9 +22,12 @@ importers:
 
   .:
     dependencies:
+      '@aehrc/ecl-core':
+        specifier: ^1.8.0
+        version: 1.8.0
       '@aehrc/ecl-editor-react':
-        specifier: ^1.1.2
-        version: 1.1.2(@monaco-editor/react@4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+        specifier: ^1.8.0
+        version: 1.8.0(@monaco-editor/react@4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@ant-design/colors':
         specifier: ^7.0.0
         version: 7.2.1
@@ -288,7 +291,7 @@ importers:
         version: 16.6.1
       ecl-builder:
         specifier: ^0.3.0
-        version: 0.3.0(9271720b52d4ff01b359f68b1d2a35a2)
+        version: 0.3.0(1aa25b3dd5cdb748cf933a76c39e0e85)
       file-saver:
         specifier: ^2.0.5
         version: 2.0.5
@@ -464,20 +467,20 @@ packages:
   '@adobe/css-tools@4.5.0':
     resolution: {integrity: sha512-6OzddxPio9UiWTCemp4N8cYLV2ZN1ncRnV1cVGtve7dhPOtRkleRyx32GQCYSwDYgaHU3USMm84tNsvKzRCa1Q==}
 
-  '@aehrc/ecl-core@1.1.2':
-    resolution: {integrity: sha512-1z3Vz2U5SgWFB+QTiT1xrqx3syTMVxnd5xnFuGunUfzBtHrz8QK4ymhfRJvjZtHS5oZWlQMNh6kAGcu5q90Ljw==}
-    engines: {node: '>=20.0.0'}
+  '@aehrc/ecl-core@1.8.0':
+    resolution: {integrity: sha512-H/5o58F2NzkZrp6pYLw/wxskKtDmsGYanR8Y4l688wnSiOs7GMskfInzpP1H/3pKJZ9iukj+k7vhad6JUaKWtg==}
+    engines: {node: '>=22.0.0'}
 
-  '@aehrc/ecl-editor-core@1.1.2':
-    resolution: {integrity: sha512-Cd3OK8R5WVGCuLgIvC4N0sngak88WDyfWSGyixS3wS10eZLUrXx9uNxg6QLMm1raxF5xLDHmCo9dWAMMNwHg4Q==}
+  '@aehrc/ecl-editor-core@1.8.0':
+    resolution: {integrity: sha512-iz9LQP61Vhbf/QwY0VM1nbrBLLGMQ9i7SQjwgUZkAQZ3TlbF2TfvDXtlrbLd2d/l7RW9Vu8a9lU6T0mseKJiDw==}
     peerDependencies:
       monaco-editor: '>=0.40.0'
     peerDependenciesMeta:
       monaco-editor:
         optional: true
 
-  '@aehrc/ecl-editor-react@1.1.2':
-    resolution: {integrity: sha512-N3zH+Tp5j+JiNYSnuS8C+Jqs8xk9yx8pW4rtyfSj+Y3e5QUwkrwuBhC4MzmYEwF7M8V8a1jCVURbWR8dgomVnQ==}
+  '@aehrc/ecl-editor-react@1.8.0':
+    resolution: {integrity: sha512-9iiS8pimHkF2glQ7scrVAsOzaV4c3wbYz1pxFZVGvkoGN7vvfxTfWMH97+gi5L1yrTk8IJZix6VnMflgF6WiGA==}
     peerDependencies:
       '@monaco-editor/react': '>=4.6.0'
       monaco-editor: '>=0.40.0'
@@ -5257,7 +5260,7 @@ snapshots:
 
   '@adobe/css-tools@4.5.0': {}
 
-  '@aehrc/ecl-core@1.1.2':
+  '@aehrc/ecl-core@1.8.0':
     dependencies:
       antlr4ts: 0.5.0-alpha.4
     optionalDependencies:
@@ -5265,17 +5268,17 @@ snapshots:
     transitivePeerDependencies:
       - encoding
 
-  '@aehrc/ecl-editor-core@1.1.2(monaco-editor@0.55.1)':
+  '@aehrc/ecl-editor-core@1.8.0(monaco-editor@0.55.1)':
     dependencies:
-      '@aehrc/ecl-core': 1.1.2
+      '@aehrc/ecl-core': 1.8.0
     optionalDependencies:
       monaco-editor: 0.55.1
     transitivePeerDependencies:
       - encoding
 
-  '@aehrc/ecl-editor-react@1.1.2(@monaco-editor/react@4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
+  '@aehrc/ecl-editor-react@1.8.0(@monaco-editor/react@4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)':
     dependencies:
-      '@aehrc/ecl-editor-core': 1.1.2(monaco-editor@0.55.1)
+      '@aehrc/ecl-editor-core': 1.8.0(monaco-editor@0.55.1)
       '@monaco-editor/react': 4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       monaco-editor: 0.55.1
       react: 18.3.1
@@ -7739,7 +7742,7 @@ snapshots:
       jsbn: 0.1.1
       safer-buffer: 2.1.2
 
-  ecl-builder@0.3.0(9271720b52d4ff01b359f68b1d2a35a2):
+  ecl-builder@0.3.0(1aa25b3dd5cdb748cf933a76c39e0e85):
     dependencies:
       '@emotion/react': 11.14.0(@types/react@18.3.27)(react@18.3.1)
       '@emotion/styled': 11.14.1(@emotion/react@11.14.0(@types/react@18.3.27)(react@18.3.1))(@types/react@18.3.27)(react@18.3.1)
@@ -7756,7 +7759,7 @@ snapshots:
       react-dom: 18.3.1(react@18.3.1)
       uuid: 8.3.2
     optionalDependencies:
-      '@aehrc/ecl-editor-react': 1.1.2(@monaco-editor/react@4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
+      '@aehrc/ecl-editor-react': 1.8.0(@monaco-editor/react@4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1))(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       '@monaco-editor/react': 4.7.0(monaco-editor@0.55.1)(react-dom@18.3.1(react@18.3.1))(react@18.3.1)
       monaco-editor: 0.55.1
     transitivePeerDependencies:

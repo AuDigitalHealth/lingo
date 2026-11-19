@@ -14,6 +14,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- Snodine now tidies an ECL expression when you create or update a query-based reference set. The saved expression has the descriptions between pipes (|...|), line breaks and extra spaces taken out, so the reference set can be published. Term filters and comments are kept. To tidy an expression saved before this change, open it, choose **Update** and confirm.
 - When you change the priority of a ticket that already has a due date, you are now asked whether to change the due date to the one the new priority gives, or keep the date it has.
 - You can now filter the backlog on labels a ticket has and labels it does not have. The **Labels** filter has a **Has** list, for any or all of its labels, and a **Has none of** list. For example, you can find tickets labelled AMT but not MC. **External Requesters** works the same way.
 - You can now show tickets that match one set of filters or another. Choose **+ OR group** above the backlog to start a second set of column filters. A saved filter keeps its groups.
@@ -27,6 +28,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
 
 ### Changed
+- Updated the ECL editor in Snodine to a newer version.
 - Priority 2 tickets are now due at the end of the release after the one the request came in during. If no release covers the request date, or the next release has not been set up yet, the due date is 60 days after the request.
 - On the **Edit Priorities** page, a priority that follows releases now has a **Releases after the request's release** box. Enter 0 for the release the request came in during, 1 for the release after it, 2 for the one after that, and so on.
 - A priority's time allowed can now be set in days, weeks or months, and can be rounded to the end of the month.

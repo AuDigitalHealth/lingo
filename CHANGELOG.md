@@ -11,8 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
 ## [Unreleased]
-- No updates yet.
+### Added
+- Snodine now minifies ECL when a query-based reference set is created or updated, so the stored `additionalFields.query` is RF2 safe and the specification refset can be exported. `minifyEcl` (`ui/src/utils/helpers/eclMinify.ts`) wraps `minifyExpression` from `@aehrc/ecl-core` 1.8.0, which walks the parse tree: it removes piped display terms, removes whitespace wherever the grammar makes it optional and keeps one space where it is mandatory (after `AND`/`OR`/`MINUS`, between set items), and keeps quoted strings (term filters) and block comments. Operand order, brackets and refinement groups are never changed, and the result is re-parsed and checked against the original. ECL that does not parse is only put on one line, so Snowstorm still reports the error. `Confirm` minifies once, when **Create** or **Update** is clicked, before the add/delete preview and the save, so Snowstorm validates exactly what is stored. It is not run while the author types: `ecl-core` takes about a second to parse a term with no closing pipe, which is the state an expression is in while a term is being typed. (#1861)
 
+### Changed
+- Upgraded `@aehrc/ecl-editor-react` from 1.1.2 to 1.8.0 and added `@aehrc/ecl-core` ^1.8.0 as a direct dependency, so one copy of `ecl-core` is installed (the editor 1.1.2 brought in `ecl-core` 1.1.2). `ecl-builder` 0.3.0 accepts the new editor (peer `^1.1.2`), and the `EclEditor` props it passes are unchanged. (#1861)
+
+### Fixed
+
+### Security
+
+### Deprecated
+
+### Removed
 
 ## [1.4.11] - 2026-11-10
 - Fixed clicking a ticket in a task list throwing the author over to the backlog. The Tickets column in `TasksList` linked to an absolute `/dashboard/tickets/backlog/individual/:ticketNumber`, so from My Tasks, Tasks, Tasks Requiring Review or the Task Details table on the task edit page, opening a ticket navigated away from the page the author was working on. A ticket now opens in a drawer over the current page, which is what `/individual/:ticketNumber` means everywhere else in the app. The task-list pages get three *additional* sibling routes rather than a `/*` on the existing ones — an earlier attempt added the splat and changed how the three ranked against each other, which stopped My Tasks loading — so `/dashboard/tasks`, `/all` and `/needReview` still match exactly as before. The task edit page needed no routing change: its route already carries a splat, so a second `<Routes>` renders the drawer while the first keeps the task view mounted underneath on its `*` match, the same shape `TaskTicket` already uses. Opening in place is opt-in via a new `openTicketInPlace` prop, so the ECL refset task lists — which have no such route — keep their existing backlog link. (#2070)

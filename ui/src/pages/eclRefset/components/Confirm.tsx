@@ -8,6 +8,7 @@ import { useConceptsByEclPost } from '../../../hooks/eclRefset/useConceptsByEcl.
 import { SnowstormError } from '../../../types/ErrorHandler.ts';
 import InvalidEclError from './InvalidEclError.tsx';
 import ConfirmModal from './ConfirmModal.tsx';
+import { minifyEcl } from '../../../utils/helpers/eclMinify.ts';
 
 const WARNING_PERCENT_THRESHOLD = 0.05;
 const WARNING_COUNT_THRESHOLD = 2000;
@@ -99,7 +100,8 @@ export default function Confirm({
         variant="contained"
         startIcon={<CheckIcon />}
         onClick={() => {
-          setConfirmEcl(newEcl.trim());
+          // The stored ECL is minified so the refset can be exported (#1861).
+          setConfirmEcl(minifyEcl(newEcl));
           setOpen(true);
         }}
         disabled={buttonDisabled}

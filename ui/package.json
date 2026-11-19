@@ -43,7 +43,8 @@
     "cypress:regression": "CYPRESS_RUN_REGRESSION=true cypress run --browser electron --headless --spec 'cypress/e2e/regression/**/*.cy.ts'"
   },
   "dependencies": {
-    "@aehrc/ecl-editor-react": "^1.1.2",
+    "@aehrc/ecl-core": "^1.8.0",
+    "@aehrc/ecl-editor-react": "^1.8.0",
     "@ant-design/colors": "^7.0.0",
     "@ant-design/icons": "^5.2.5",
     "@dnd-kit/core": "^6.0.8",
