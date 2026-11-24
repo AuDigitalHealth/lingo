@@ -86,6 +86,42 @@ Potential options you might be interested in supplying
     // If you intend to have an external api to be called that supplies generated names for products,
     // if this is not supplied the message 'Generated Name Unavailable' is given to each newly created product
     name.generator.api.url=
+    // Release Validation indicator (optional). Shows the latest daily and release builds from
+    // an RVF server in the header, next to Service Status. Only works with the NCTS version of
+    // RVF: it needs the GET /result run list and an oauth2-proxy that accepts a client
+    // credentials token. SNOMED International's RVF provides neither.
+    // The primary needs all four settings below; any one blank and it is not used. If neither
+    // the primary nor the fallback is usable, the indicator is hidden and no requests are made.
+    ihtsdo.rvf.api.url=
+    ihtsdo.rvf.oauth2.token-uri=
+    ihtsdo.rvf.oauth2.client-id=
+    ihtsdo.rvf.oauth2.client-secret=
+    // Fallback server, tried when the primary is not configured or does not answer. SNOMED
+    // International's RVF takes the IMS cookie, so an address is all it needs. It has no
+    // endpoint that lists validation runs; the Authoring Platform supplies the report instead,
+    // for the project named below.
+    ihtsdo.rvf.fallback.api.url=
+    // Which project's validation to show when the fallback answers. SI's RVF cannot list its
+    // own runs, but the Authoring Platform knows the run id of validations it started, so it
+    // supplies the report. Defaults to ihtsdo.ap.projectKey. This is validation of a project
+    // at a point in time, not a nightly build.
+    ihtsdo.rvf.fallback.project=
+    // How runs are told apart: text that appears in the validated package name. A run that
+    // matches neither is ignored. The defaults follow NCTS naming. If your package names
+    // differ, set these, or both builds will show as "not found".
+    ihtsdo.rvf.daily-build-marker=DAILYBUILD
+    ihtsdo.rvf.release-build-marker=PRODUCTION
+    // How old a run may get before its age decides the colour rather than its result. Hours for
+    // the daily, because whole days round a missed night away. Release runs are occasional and
+    // get their own, far longer limits.
+    ihtsdo.rvf.daily-amber-after-hours=30
+    ihtsdo.rvf.daily-red-after-hours=72
+    ihtsdo.rvf.release-amber-after-days=30
+    ihtsdo.rvf.release-red-after-days=35
+    // Per-call timeout. A cache miss can make two calls in sequence, so the worst case is twice.
+    ihtsdo.rvf.timeout-seconds=5
+    // How many recent runs to read when looking for the last successful one.
+    ihtsdo.rvf.runs-to-scan=50
    
 If you intend to use RabbitMQ, you will need to provide some configuration properties, these are the default found [here](../sergio-extension/src/main/resources/application-extension.properties).
 These will not be explained in detail here, as if you do intend to use RabbitMQ it is something that you should figure out for your own setup/deployment and your own use case, as by default RabbitMQ is not used by Lingo, it is simply made available for other applications to communicate through. 

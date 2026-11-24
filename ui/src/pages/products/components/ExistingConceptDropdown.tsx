@@ -13,6 +13,7 @@ import { ContentCopy } from '@mui/icons-material';
 import { enqueueSnackbar } from 'notistack';
 import AdditionalPropertiesDisplay from './AdditionalPropertiesDisplay.tsx';
 import useApplicationConfigStore from '../../../stores/ApplicationConfigStore.ts';
+import { conceptBrowserUrl } from '../../../utils/helpers/conceptBrowserUrl.ts';
 import { ProductRetireUpdate } from './ProductRetireUpdate.tsx';
 import { Control, UseFormSetValue } from 'react-hook-form';
 import HistoricalAssociationsDisplay from './HistoricalAssociationsDisplay.tsx';
@@ -42,11 +43,11 @@ function ExistingConceptDropdown({
     s => s.conceptId === product.conceptId,
   );
 
-  const branchParts = branch.split('/');
-  const edition = branchParts.slice(0, 3).join('/');
-  const release = branchParts[3] || '';
-
-  const conceptBrowserUrl = `${snowstormBaseUrl}/browser/?perspective=full&conceptId1=${product.conceptId}&edition=${edition}&release=${release}&languages=en`;
+  const browserUrl = conceptBrowserUrl(
+    snowstormBaseUrl,
+    branch,
+    product.conceptId,
+  );
 
   const semanticTag = extractSemanticTag(product.concept?.fsn?.term)
     ?.trim()
@@ -75,7 +76,7 @@ function ExistingConceptDropdown({
           <Typography component="span">{product.conceptId}</Typography>
           <Tooltip title="Open in TS Browser" arrow>
             <Link
-              href={conceptBrowserUrl}
+              href={browserUrl}
               target="_blank"
               rel="noopener noreferrer"
               sx={{

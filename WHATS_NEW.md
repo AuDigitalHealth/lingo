@@ -14,6 +14,8 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- Added a Release Validation page, opened from the new item in the left menu, showing the daily validation build. The menu icon carries the number of failures, so you can see at a glance whether anything needs looking at. You can see the recent runs, how many checks failed or warned, and the list of what failed. Each count says how it moved against the previous run, and marks which failures are new since it - so a total that has not changed still shows you that one was fixed and another appeared. Pick any build to see what changed on that night. Open one to see the rows it failed on, look up the names of the affected concepts, open any of them in the terminology browser, and download the full list as a CSV.
+- A new Release Validation icon sits beside Service Status in the header, showing how the validation builds are going. Open it to see the latest nightly build and the latest release build: whether each passed, how many checks failed, which release it ran against, and when it last ran and last passed. Each build shows how its failure count moved against the run before it, and links straight to the full report on the validation server. Where the validation server cannot report builds itself, the latest validation of your project is shown instead. Green means it passed, amber means it finished with failures - the count is shown beside it - and red means it did not finish or has not run for a couple of days. It is deliberately separate from Service Status, which is about whether Lingo itself can do its job.
 - Snodine now tidies an ECL expression when you create or update a query-based reference set. The saved expression has the descriptions between pipes (|...|), line breaks and extra spaces taken out, so the reference set can be published. Term filters and comments are kept. To tidy an expression saved before this change, open it, choose **Update** and confirm.
 - When you change the priority of a ticket that already has a due date, you are now asked whether to change the due date to the one the new priority gives, or keep the date it has.
 - You can now filter the backlog on labels a ticket has and labels it does not have. The **Labels** filter has a **Has** list, for any or all of its labels, and a **Has none of** list. For example, you can find tickets labelled AMT but not MC. **External Requesters** works the same way.
@@ -28,6 +30,9 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
 
 ### Changed
+- **Release Validation** now only appears in the left menu on deployments that have a validation server set up. Where it is not available you will no longer see the icon at all, instead of an empty page.
+- On the **Release Validation** page, **Refresh** now reloads the build you are looking at, not just the list of builds. Use it to pick up the overnight counts while a build is still running.
+- Renamed **Open in RVF** to **View raw report (JSON)**, which is what it opens - the validation server's own report, as data, behind the page you are reading.
 - Updated the ECL editor in Snodine to a newer version.
 - Priority 2 tickets are now due at the end of the release after the one the request came in during. If no release covers the request date, or the next release has not been set up yet, the due date is 60 days after the request.
 - On the **Edit Priorities** page, a priority that follows releases now has a **Releases after the request's release** box. Enter 0 for the release the request came in during, 1 for the release after it, 2 for the one after that, and so on.

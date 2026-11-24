@@ -143,6 +143,50 @@ public class ApiWebConfiguration {
         .build();
   }
 
+  /**
+   * Client for the primary RVF server - the NCTS one, which AMT deployments use.
+   *
+   * <p>It is behind an oauth2-proxy and takes a Keycloak bearer token that {@code
+   * RvfBuildStatusClient} attaches per request. The IMS cookie filter is on as well and is simply
+   * ignored there, so the same bean serves a primary address that happens to want a cookie. The
+   * base URL is allowed to be blank so a deployment without an RVF server still starts.
+   */
+  @Bean
+  public WebClient rvfApiClient(
+      @Value("${ihtsdo.rvf.api.url:}") String rvfApiUrl, WebClient.Builder webClientBuilder) {
+    return webClientBuilder
+        .baseUrl(rvfApiUrl)
+        .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .filter(authHelper.addImsAuthCookie)
+        .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(64 * 1024 * 1024))
+        .build();
+  }
+
+  /**
+   * Client for the fallback RVF server - SNOMED International's, which takes the IMS cookie the
+   * other clients here already carry. Used when the primary is not configured or does not answer.
+   */
+  @Bean
+  public WebClient rvfFallbackApiClient(
+      @Value("${ihtsdo.rvf.fallback.api.url:}") String rvfFallbackApiUrl,
+      WebClient.Builder webClientBuilder) {
+    return webClientBuilder
+        .baseUrl(rvfFallbackApiUrl)
+        .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
+        .filter(authHelper.addImsAuthCookie)
+        // Reports here are the same size as on the primary; see the note above.
+        .codecs(configurer -> configurer.defaultCodecs().maxInMemorySize(64 * 1024 * 1024))
+        .build();
+  }
+
+  /** Keycloak token endpoint for the RVF client credentials grant. */
+  @Bean
+  public WebClient rvfTokenClient(
+      @Value("${ihtsdo.rvf.oauth2.token-uri:}") String tokenUri,
+      WebClient.Builder webClientBuilder) {
+    return webClientBuilder.baseUrl(tokenUri).build();
+  }
+
   @Bean
   public WebClient authoringTraceabilityApiClient(
       @Value("${ihtsdo.traceability.api.url}") String traceabilityUrl,

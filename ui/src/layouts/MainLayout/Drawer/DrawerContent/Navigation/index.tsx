@@ -9,10 +9,12 @@ import NavGroup from './NavGroup';
 import menuItem from '../../../../../menu-items';
 
 import useLayoutStore from '../../../../../stores/LayoutStore';
+import useApplicationConfigStore from '../../../../../stores/ApplicationConfigStore';
 import useConfig from '../../../../../hooks/useConfig';
 import { HORIZONTAL_MAX_ITEM } from '../../../../../config';
 
 // types
+import { useRvfDailyDiff } from '../../../../../hooks/api/useRvfDailyDiff';
 import { NavItemType } from '../../../../../types/menu';
 import { MenuOrientation } from '../../../../../types/config';
 
@@ -25,16 +27,55 @@ const Navigation = () => {
 
   const { menuOrientation } = useConfig();
   const { drawerOpen } = useLayoutStore();
+  const rvf = useRvfDailyDiff();
+  const { applicationConfig } = useApplicationConfigStore();
   const [selectedItems, setSelectedItems] = useState<string | undefined>('');
   const [selectedLevel, setSelectedLevel] = useState<number>(0);
   const [menuItems, setMenuItems] = useState<{ items: NavItemType[] }>({
     items: [],
   });
 
+  // The failure count is attached here rather than in the menu definition, which is static while
+  // this number changes every night. Always red: these are errors, and colouring them by whether
+  // the build got worse overnight made eight failures look like a mild sort of eight failures.
+  // How it compares with the previous run is on the page, where there is room to say it.
+  //
+  // Release Validation is dropped entirely where no validation server is set up. Either server
+  // counts - the NCTS one or SNOMED International's - and the server decides, since the addresses
+  // never reach the browser. Left in, the icon would open a page that can only ever be empty.
+  // Absent while the configuration is still loading rather than false, so the item does not
+  // appear and then vanish on a deployment that has one.
   useLayoutEffect(() => {
-    setMenuItems(menuItem);
+    const withRvfBadge = {
+      ...menuItem,
+      items: menuItem.items
+        .filter(
+          group =>
+            group.id !== 'release-validation' ||
+            applicationConfig?.rvfConfigured !== false,
+        )
+        .map(group =>
+          group.id !== 'release-validation'
+            ? group
+            : {
+                ...group,
+                children: group.children?.map(child => ({
+                  ...child,
+                  chip: !rvf.current?.totalFailures
+                    ? undefined
+                    : {
+                        label: String(rvf.current?.totalFailures),
+                        color: 'error' as const,
+                        size: 'small' as const,
+                        variant: 'filled' as const,
+                      },
+                })),
+              },
+        ),
+    };
+    setMenuItems(withRvfBadge);
     // eslint-disable-next-line
-  }, [menuItem]);
+  }, [menuItem, rvf.current?.totalFailures, applicationConfig?.rvfConfigured]);
 
   const isHorizontal =
     menuOrientation === MenuOrientation.HORIZONTAL && !downLG;

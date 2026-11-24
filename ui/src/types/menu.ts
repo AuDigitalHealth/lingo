@@ -34,7 +34,8 @@ export type NavItemType = {
   color?: 'primary' | 'secondary' | 'default' | undefined;
   disabled?: boolean;
   external?: boolean;
-  icon?: string;
+  /** A Material Symbols name, or a component for an icon the symbol set does not have. */
+  icon?: string | React.ComponentType<{ fontSize?: 'small' | 'inherit' }>;
   id?: string;
   search?: string;
   target?: boolean;

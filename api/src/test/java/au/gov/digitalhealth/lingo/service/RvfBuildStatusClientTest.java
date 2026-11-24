@@ -1,0 +1,852 @@
+/*
+ * Copyright 2024 Australian Digital Health Agency ABN 84 425 496 912.
+ *
+ * Licensed under the Apache License, Version 2.0 (the "License");
+ * you may not use this file except in compliance with the License.
+ * You may obtain a copy of the License at
+ *
+ *   http://www.apache.org/licenses/LICENSE-2.0
+ *
+ * Unless required by applicable law or agreed to in writing, software
+ * distributed under the License is distributed on an "AS IS" BASIS,
+ * WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+ * See the License for the specific language governing permissions and
+ * limitations under the License.
+ */
+package au.gov.digitalhealth.lingo.service;
+
+import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
+import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.post;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static org.assertj.core.api.Assertions.assertThat;
+
+import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuild;
+import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuild.Outcome;
+import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuildStatus;
+import au.gov.digitalhealth.lingo.service.ServiceStatus.Severity;
+import com.github.tomakehurst.wiremock.WireMockServer;
+import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
+import java.time.Duration;
+import java.time.Instant;
+import java.time.temporal.ChronoUnit;
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.TestInstance;
+import org.mockito.Mockito;
+import org.springframework.web.reactive.function.client.WebClient;
+
+/**
+ * Shapes here are taken from the live NCTS RVF server's {@code GET /result}. The thing most worth
+ * pinning is that RVF's {@code state} of COMPLETE means the run finished, not that it passed: every
+ * recent daily build is COMPLETE and every one of them has failures.
+ */
+@TestInstance(TestInstance.Lifecycle.PER_CLASS)
+class RvfBuildStatusClientTest {
+
+  private static WireMockServer wireMock;
+
+  /** Only the concept-naming path touches Snowstorm, and nothing here exercises it. */
+  private final SnowstormClient snowstormClient = Mockito.mock(SnowstormClient.class);
+
+  @BeforeAll
+  void start() {
+    wireMock = new WireMockServer(WireMockConfiguration.options().dynamicPort());
+    wireMock.start();
+  }
+
+  @AfterAll
+  void stop() {
+    wireMock.stop();
+  }
+
+  @BeforeEach
+  void reset() {
+    wireMock.resetAll();
+    stubToken();
+  }
+
+  private void stubToken() {
+    wireMock.stubFor(
+        post(urlEqualTo("/token"))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        "{\"access_token\":\"test-token\",\"token_type\":\"Bearer\",\"expires_in\":3600}")));
+  }
+
+  private void stubRuns(String json) {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/result"))
+            .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(json)));
+  }
+
+  private RvfBuildStatusClient client() {
+    return client(wireMock.baseUrl(), "id", "secret");
+  }
+
+  private RvfBuildStatusClient client(String apiUrl, String clientId, String clientSecret) {
+    return client(apiUrl, wireMock.baseUrl() + "/token", clientId, clientSecret);
+  }
+
+  private RvfBuildStatusClient client(
+      String apiUrl, String tokenUri, String clientId, String clientSecret) {
+    return client(apiUrl, "", tokenUri, clientId, clientSecret);
+  }
+
+  /** Both servers are the same WireMock instance here; which one answers is what is under test. */
+  private RvfBuildStatusClient client(
+      String apiUrl, String fallbackUrl, String tokenUri, String clientId, String clientSecret) {
+    return client(apiUrl, fallbackUrl, tokenUri, clientId, clientSecret, "");
+  }
+
+  private RvfBuildStatusClient client(
+      String apiUrl,
+      String fallbackUrl,
+      String tokenUri,
+      String clientId,
+      String clientSecret,
+      String projectKey) {
+    return new RvfBuildStatusClient(
+        snowstormClient,
+        "MAIN/SNOMEDCT-AU/AUAMT",
+        WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+        WebClient.builder().baseUrl(wireMock.baseUrl() + "/token").build(),
+        WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+        WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+        apiUrl,
+        fallbackUrl,
+        projectKey,
+        tokenUri,
+        clientId,
+        clientSecret,
+        30,
+        72,
+        30,
+        35,
+        50,
+        5,
+        30,
+        20,
+        "DAILYBUILD",
+        "PRODUCTION");
+  }
+
+  private static final String DAILY_FILE =
+      "SnomedCT_ManagedServiceAU_DAILYBUILD_BETA_AU1000036_20261130T120000Z.zip";
+  private static final String RELEASE_FILE =
+      "SnomedCT_ManagedServiceAU_PRODUCTION_AU1000036_20261031T120000Z.zip";
+
+  /** One run, in the shape the live server returns. */
+  private String run(String state, int failures, Instant finishedAt) {
+    return run(DAILY_FILE, state, failures, finishedAt);
+  }
+
+  private String run(String file, String state, int failures, Instant finishedAt) {
+    return String.format(
+        "{\"runId\":1794860347522,\"state\":\"%s\",\"storageLocation\":\"ncts-20261130-17412-rvf17417\","
+            + "\"testFileName\":\"%s\","
+            + "\"totalTestsRun\":1511,\"totalFailures\":%d,\"totalWarnings\":10,"
+            + "\"startTime\":\"Nov 16, 2026, 8:19:50 PM\",\"endTime\":\"Nov 16, 2026, 8:28:17 PM\","
+            + "\"submitted\":null,\"lastModified\":%d}",
+        state, file, failures, finishedAt.toEpochMilli());
+  }
+
+  /** The daily build of the newest run list, which is what most of these assert on. */
+  private RvfBuild daily() {
+    return client().getStatus().getDaily();
+  }
+
+  /** Truncated to milliseconds, because that is all an epoch-millisecond field can carry back. */
+  private Instant hoursAgo(int hours) {
+    return Instant.now().truncatedTo(ChronoUnit.MILLIS).minus(Duration.ofHours(hours));
+  }
+
+  @Test
+  void aCompletedRunWithFailuresIsAmberRatherThanRed() {
+    // Every recent daily build looks like this. Red here would be permanently on.
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(10)) + "]");
+
+    RvfBuild status = daily();
+
+    assertThat(status.getOutcome()).isEqualTo(Outcome.FAILURES);
+    assertThat(status.getTotalFailures()).isEqualTo(9);
+    assertThat(status.getTotalTestsRun()).isEqualTo(1511);
+    assertThat(status.getTotalWarnings()).isEqualTo(10);
+    assertThat(client().getStatus().isReachable()).isTrue();
+    assertThat(client().getStatus().isConfigured()).isTrue();
+  }
+
+  @Test
+  void aCompletedRunWithNoFailuresIsGreen() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(10)) + "]");
+
+    assertThat(daily().getOutcome()).isEqualTo(Outcome.SUCCESS);
+  }
+
+  @Test
+  void aRunThatDidNotFinishIsRed() {
+    stubRuns("[" + run("RUNNING", 0, hoursAgo(1)) + "]");
+
+    RvfBuild status = daily();
+
+    assertThat(status.getOutcome()).isEqualTo(Outcome.NO_RESULT);
+    assertThat(status.getState()).isEqualTo("RUNNING");
+  }
+
+  @Test
+  void aBuildThatHasNotRunForLongerThanTheThresholdIsStale() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(24 * 5)) + "]");
+
+    RvfBuild status = daily();
+
+    assertThat(status.getSeverity())
+        .as("age decides when it is worse than the result")
+        .isEqualTo(Severity.RED);
+    assertThat(status.getHoursSinceLastRun()).isEqualTo(120L);
+  }
+
+  @Test
+  void staleBeatsFailuresWhenBoth() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(24 * 5)) + "]");
+
+    assertThat(daily().getSeverity()).isEqualTo(Severity.RED);
+  }
+
+  @Test
+  void reportsTheReleasePackageThatWasValidated() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(10)) + "]");
+
+    assertThat(daily().getReleaseFile())
+        .isEqualTo("SnomedCT_ManagedServiceAU_DAILYBUILD_BETA_AU1000036_20261130T120000Z.zip");
+  }
+
+  @Test
+  void takesTheTimeFromLastModifiedRatherThanTheUnzonedEndTime() {
+    Instant finished = hoursAgo(10);
+    stubRuns("[" + run("COMPLETE", 0, finished) + "]");
+
+    assertThat(daily().getLastRunAt())
+        .as("endTime is a locale string with no timezone; lastModified is an instant")
+        .isEqualTo(finished.toString());
+  }
+
+  @Test
+  void findsTheLastSuccessfulRunBehindTheFailingOnes() {
+    Instant good = hoursAgo(24 * 3);
+    stubRuns(
+        "["
+            + run("COMPLETE", 9, hoursAgo(10))
+            + ","
+            + run("COMPLETE", 17, hoursAgo(24 * 2))
+            + ","
+            + run("COMPLETE", 0, good)
+            + "]");
+
+    RvfBuild status = daily();
+
+    assertThat(status.getOutcome()).isEqualTo(Outcome.FAILURES);
+    assertThat(status.getLastSuccessfulRunAt()).isEqualTo(good.toString());
+  }
+
+  @Test
+  void leavesLastSuccessfulEmptyWhenNoRunPassed() {
+    // The live server's recent window looks exactly like this - nothing with zero failures.
+    stubRuns(
+        "[" + run("COMPLETE", 9, hoursAgo(10)) + "," + run("COMPLETE", 21, hoursAgo(34)) + "]");
+
+    assertThat(daily().getLastSuccessfulRunAt()).isNull();
+  }
+
+  @Test
+  void anEmptyRunListLeavesBothBuildsAbsentRatherThanFailed() {
+    stubRuns("[]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.isReachable()).isTrue();
+    assertThat(status.getDaily()).isNull();
+    assertThat(status.getRelease()).isNull();
+  }
+
+  @Test
+  void separatesTheDailyBuildFromTheReleaseBuild() {
+    // Both kinds sit in the same run list, told apart by the package name.
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(10))
+            + ","
+            + run(RELEASE_FILE, "COMPLETE", 0, hoursAgo(30))
+            + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.getDaily().getReleaseFile()).isEqualTo(DAILY_FILE);
+    assertThat(status.getDaily().getOutcome()).isEqualTo(Outcome.FAILURES);
+    assertThat(status.getRelease().getReleaseFile()).isEqualTo(RELEASE_FILE);
+    assertThat(status.getRelease().getOutcome()).isEqualTo(Outcome.SUCCESS);
+  }
+
+  @Test
+  void ignoresRunsThatAreNeitherADailyNorARelease() {
+    // The live server's list holds one-off and test runs. Treating a years-old
+    // SnomedCT_test1_INT_20140131.zip as "the release build" turned the whole indicator red.
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(10))
+            + ","
+            + run("SnomedCT_test1_INT_20140131.zip", "COMPLETE", 1, hoursAgo(24 * 60))
+            + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.getDaily().getOutcome()).isEqualTo(Outcome.FAILURES);
+    assertThat(status.getRelease())
+        .as("a test package is not a release build, and must not drag the indicator red")
+        .isNull();
+  }
+
+  @Test
+  void aRunListOfOnlyDailiesLeavesTheReleaseBuildAbsent() {
+    // What the live server actually returns in its newest runs.
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(10)) + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.getDaily()).isNotNull();
+    assertThat(status.getRelease())
+        .as("absent is not the same as failing - the indicator says so rather than going red")
+        .isNull();
+  }
+
+  @Test
+  void eachKindGetsItsOwnLastSuccessfulRun() {
+    Instant goodDaily = hoursAgo(24 * 2);
+    Instant goodRelease = hoursAgo(24 * 4);
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(5))
+            + ","
+            + run(RELEASE_FILE, "COMPLETE", 3, hoursAgo(20))
+            + ","
+            + run(DAILY_FILE, "COMPLETE", 0, goodDaily)
+            + ","
+            + run(RELEASE_FILE, "COMPLETE", 0, goodRelease)
+            + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.getDaily().getLastSuccessfulRunAt()).isEqualTo(goodDaily.toString());
+    assertThat(status.getRelease().getLastSuccessfulRunAt()).isEqualTo(goodRelease.toString());
+  }
+
+  @Test
+  void anUnreachableServerIsReportedRatherThanThrowing() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(503)));
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.isConfigured()).isTrue();
+    assertThat(status.isReachable()).isFalse();
+    assertThat(status.getDaily()).isNull();
+  }
+
+  @Test
+  void aRejectedTokenLeavesTheBuildUnreachableRatherThanBroken() {
+    wireMock.resetAll();
+    wireMock.stubFor(post(urlEqualTo("/token")).willReturn(aResponse().withStatus(401)));
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(1)) + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.isReachable()).isFalse();
+    assertThat(status.getDaily()).isNull();
+  }
+
+  @Test
+  void reportsHowTheFailureCountMovedAgainstThePreviousRun() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(10)) + "," + run("COMPLETE", 7, hoursAgo(34)) + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getPreviousTotalFailures()).isEqualTo(7);
+    assertThat(build.getFailuresChange()).isEqualTo(2);
+  }
+
+  @Test
+  void aFallingFailureCountIsNegative() {
+    stubRuns("[" + run("COMPLETE", 7, hoursAgo(10)) + "," + run("COMPLETE", 9, hoursAgo(34)) + "]");
+
+    assertThat(daily().getFailuresChange()).isEqualTo(-2);
+  }
+
+  @Test
+  void comparesAgainstTheSameKindOnly() {
+    // A release run sitting between two dailies must not be read as the daily's previous run.
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(5))
+            + ","
+            + run(RELEASE_FILE, "COMPLETE", 100, hoursAgo(20))
+            + ","
+            + run(DAILY_FILE, "COMPLETE", 7, hoursAgo(30))
+            + "]");
+
+    assertThat(daily().getFailuresChange())
+        .as("9 against the previous daily's 7, not against the release run's 100")
+        .isEqualTo(2);
+  }
+
+  @Test
+  void leavesTheComparisonEmptyWhenThereIsNoEarlierRun() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(10)) + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getPreviousTotalFailures()).isNull();
+    assertThat(build.getFailuresChange()).isNull();
+  }
+
+  @Test
+  void buildsALinkToTheRunsReportOnTheServer() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(10)) + "]");
+
+    assertThat(daily().getReportUrl())
+        .isEqualTo(
+            wireMock.baseUrl()
+                + "/result/1794860347522?storageLocation=ncts-20261130-17412-rvf17417");
+  }
+
+  /** The shape the Authoring Platform returns, with the RVF report embedded. */
+  private String projectValidation(String executionStatus, int failures, Instant finishedAt) {
+    return String.format(
+        "{\"startTimestamp\":%d,\"endTimestamp\":%d,\"executionStatus\":\"%s\","
+            + "\"rvfUrl\":\"https://uat-rvf.ihtsdotools.org/api/result/1793874122773?storageLocation=RVF_TS/x\","
+            + "\"report\":{\"status\":\"COMPLETE\",\"rvfValidationResult\":{"
+            + "\"validationConfig\":{\"testFileName\":\"MAIN_SNOMEDCT-AU_AU_20261105.zip\"},"
+            + "\"TestResult\":{\"totalTestsRun\":713,\"totalFailures\":%d,\"totalWarnings\":4}}}}",
+        finishedAt.toEpochMilli() - 1000, finishedAt.toEpochMilli(), executionStatus, failures);
+  }
+
+  private void stubProjectValidation(String body) {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/projects/AU/validation"))
+            .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  /** A server with no run list, so the AP is asked instead. */
+  private RvfBuildStatus fallbackOnly() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(404)));
+    return client("", wireMock.baseUrl(), "", "", "", "AU").getStatus();
+  }
+
+  @Test
+  void readsProjectValidationFromTheApWhenTheServerHasNoRunList() {
+    // SNOMED International's RVF will not list runs, but the AP knows the id of the run it
+    // started, so the report is reachable after all.
+    stubProjectValidation(projectValidation("COMPLETED", 23, hoursAgo(10)));
+
+    RvfBuildStatus status = fallbackOnly();
+
+    assertThat(status.getProjectKey()).isEqualTo("AU");
+    assertThat(status.getProject().getOutcome()).isEqualTo(Outcome.FAILURES);
+    assertThat(status.getProject().getTotalFailures()).isEqualTo(23);
+    assertThat(status.getProject().getTotalTestsRun()).isEqualTo(713);
+    assertThat(status.getProject().getReleaseFile()).isEqualTo("MAIN_SNOMEDCT-AU_AU_20261105.zip");
+    assertThat(status.getProject().getReportUrl()).contains("/result/1793874122773");
+  }
+
+  @Test
+  void aCompletedProjectValidationWithNoFailuresIsGreen() {
+    stubProjectValidation(projectValidation("COMPLETED", 0, hoursAgo(10)));
+
+    assertThat(fallbackOnly().getProject().getOutcome()).isEqualTo(Outcome.SUCCESS);
+  }
+
+  @Test
+  void projectValidationTimesComeFromTheApTimestamps() {
+    Instant finished = hoursAgo(10);
+    stubProjectValidation(projectValidation("COMPLETED", 0, finished));
+
+    assertThat(fallbackOnly().getProject().getLastRunAt()).isEqualTo(finished.toString());
+  }
+
+  @Test
+  void validationThatHasNeverRunIsNotReportedAsAFailure() {
+    stubProjectValidation("{\"executionStatus\":\"NOT_TRIGGERED\"}");
+
+    RvfBuildStatus status = fallbackOnly();
+
+    assertThat(status.getProject())
+        .as("never triggered is ordinary, not a fault, and there is nothing to show for it")
+        .isNull();
+  }
+
+  @Test
+  void anApThatCannotBeReachedLeavesTheProjectValidationAbsent() {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/projects/AU/validation")).willReturn(aResponse().withStatus(503)));
+
+    assertThat(fallbackOnly().getProject()).isNull();
+  }
+
+  @Test
+  void noProjectConfiguredMeansTheApIsNotAsked() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(404)));
+
+    assertThat(client("", wireMock.baseUrl(), "", "", "", "").getStatus().getProject()).isNull();
+
+    wireMock.verify(
+        0,
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(
+            urlPathEqualTo("/projects/AU/validation")));
+  }
+
+  @Test
+  void failingAssertionsAreRed() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(1)) + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getOutcome()).isEqualTo(Outcome.FAILURES);
+    assertThat(build.getResultSeverity()).isEqualTo(Severity.RED);
+    assertThat(build.getSeverity()).isEqualTo(Severity.RED);
+  }
+
+  @Test
+  void aRunThatProducedNoResultIsAmberRatherThanRed() {
+    // RVF reported FAILED, or it stopped part way: no figures at all, which is a different
+    // problem from a run that finished with assertions failing.
+    stubRuns("[" + run("FAILED", 0, hoursAgo(1)) + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getOutcome()).isEqualTo(Outcome.NO_RESULT);
+    assertThat(build.getSeverity()).isEqualTo(Severity.AMBER);
+  }
+
+  @Test
+  void aDailyBuildGoesAmberAfterThirtyHoursAndRedAfterSeventyTwo() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(29)) + "]");
+    assertThat(daily().getAgeSeverity()).as("within the night's run").isEqualTo(Severity.GREEN);
+
+    wireMock.resetAll();
+    stubToken();
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(31)) + "]");
+    assertThat(daily().getAgeSeverity()).as("missed a night").isEqualTo(Severity.AMBER);
+
+    wireMock.resetAll();
+    stubToken();
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(73)) + "]");
+    assertThat(daily().getAgeSeverity()).as("missed three").isEqualTo(Severity.RED);
+  }
+
+  @Test
+  void ageIsCountedInHoursSoAMissedNightIsNotRoundedAway() {
+    // Whole days would call this 1, inside a 2-day limit, and say nothing was wrong.
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(40)) + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getHoursSinceLastRun()).isEqualTo(40L);
+    assertThat(build.getAgeSeverity()).isEqualTo(Severity.AMBER);
+  }
+
+  @Test
+  void aReleaseRunIsJudgedOnItsOwnFarLongerLimits() {
+    // A release that passed last week is normal; on the daily's limits it would read as red.
+    stubRuns("[" + run(RELEASE_FILE, "COMPLETE", 0, hoursAgo(24 * 7)) + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.getRelease().getAgeSeverity()).isEqualTo(Severity.GREEN);
+    assertThat(status.getRelease().getSeverity()).isEqualTo(Severity.GREEN);
+  }
+
+  @Test
+  void aBuildTakesTheWorseOfItsResultAndItsAge() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(80)) + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getResultSeverity()).isEqualTo(Severity.GREEN);
+    assertThat(build.getAgeSeverity()).isEqualTo(Severity.RED);
+    assertThat(build.getSeverity()).as("age is the worse of the two here").isEqualTo(Severity.RED);
+  }
+
+  @Test
+  void aRunStillGoingDoesNotDecideTheColour() {
+    // Otherwise the badge changes every night for as long as the build takes.
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "RUNNING", 0, hoursAgo(1))
+            + ","
+            + run(DAILY_FILE, "COMPLETE", 0, hoursAgo(10))
+            + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getOutcome()).isEqualTo(Outcome.SUCCESS);
+    assertThat(build.isNewerRunInProgress()).isTrue();
+    assertThat(build.getTotalFailures()).as("the last completed figures").isEqualTo(0);
+  }
+
+  @Test
+  void theFailureComparisonSkipsRunsThatProducedNoCount() {
+    // runs.get(1) is FAILED and has no count, so the comparison must reach past it.
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(1))
+            + ","
+            + run(DAILY_FILE, "FAILED", 0, hoursAgo(25))
+            + ","
+            + run(DAILY_FILE, "COMPLETE", 7, hoursAgo(49))
+            + "]");
+
+    assertThat(daily().getFailuresChange()).isEqualTo(2);
+  }
+
+  @Test
+  void theRunListIsOrderedHereRatherThanTrustingTheServer() {
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 7, hoursAgo(40))
+            + ","
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(2))
+            + "]");
+
+    RvfBuild build = daily();
+
+    assertThat(build.getTotalFailures())
+        .as("the newest by lastModified, not by position")
+        .isEqualTo(9);
+    assertThat(build.getFailuresChange()).isEqualTo(2);
+  }
+
+  @Test
+  void aKindThatIsLookedForAndNotFoundMakesTheIndicatorAmber() {
+    // Only dailies here, all clean. The release build is absent, which must not read as green.
+    stubRuns("[" + run(DAILY_FILE, "COMPLETE", 0, hoursAgo(1)) + "]");
+
+    RvfBuildStatus status = client().getStatus();
+
+    assertThat(status.getDaily().getSeverity()).isEqualTo(Severity.GREEN);
+    assertThat(status.getRelease()).isNull();
+    assertThat(status.getSeverity())
+        .as("a badge cannot be green on the strength of having found nothing")
+        .isEqualTo(Severity.AMBER);
+  }
+
+  @Test
+  void theIndicatorTakesTheWorseOfTheTwoBuilds() {
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(1))
+            + ","
+            + run(RELEASE_FILE, "COMPLETE", 0, hoursAgo(24))
+            + "]");
+
+    assertThat(client().getStatus().getSeverity()).isEqualTo(Severity.RED);
+  }
+
+  @Test
+  void aRejectedTokenIsDroppedSoTheNextReadFetchesAFreshOne() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(401)));
+
+    RvfBuildStatusClient client = client();
+    client.getStatus();
+    client.getStatus();
+
+    // Two reads, two tokens: the rejected one was not kept and reused.
+    wireMock.verify(
+        2, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(urlEqualTo("/token")));
+  }
+
+  @Test
+  void noConfiguredServerMeansNothingToReport() {
+    RvfBuildStatus status = client("", "id", "secret").getStatus();
+
+    assertThat(status.isConfigured())
+        .as("the indicator is not rendered at all rather than reporting a build nobody set up")
+        .isFalse();
+  }
+
+  @Test
+  void aBlankUrlIsNotConfiguredEvenWithCredentials() {
+    assertThat(client("   ", "id", "secret").getStatus().isConfigured()).isFalse();
+  }
+
+  @Test
+  void aHalfFilledOauth2SetLeavesThePrimaryUnusable() {
+    // Started filling them in means meaning to use OAuth2, so a missing piece is reported as
+    // misconfiguration rather than silently falling back to a cookie the server will not take.
+    assertThat(client(wireMock.baseUrl(), "", "id", "secret").getStatus().isConfigured()).isFalse();
+    assertThat(client(wireMock.baseUrl(), "   ", "id", "secret").getStatus().isConfigured())
+        .isFalse();
+  }
+
+  @Test
+  void aFallbackAddressOnItsOwnIsACompleteConfiguration() {
+    // The non-AMT case: SNOMED International's RVF takes the IMS cookie, which the WebClient
+    // carries already, so an address is all it needs.
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(1)) + "]");
+
+    assertThat(client("", wireMock.baseUrl(), "", "", "").getStatus().isConfigured()).isTrue();
+  }
+
+  @Test
+  void theFallbackAsksForNoToken() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(1)) + "]");
+
+    client("", wireMock.baseUrl(), "", "", "").getStatus();
+
+    wireMock.verify(
+        0, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(urlEqualTo("/token")));
+    wireMock.verify(
+        1,
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(urlPathEqualTo("/result")));
+  }
+
+  @Test
+  void thePrimaryIsUsedWhenBothAreConfigured() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(1)) + "]");
+
+    client(wireMock.baseUrl(), wireMock.baseUrl(), wireMock.baseUrl() + "/token", "id", "secret")
+        .getStatus();
+
+    // One read only: the primary answered, so the fallback was never asked.
+    wireMock.verify(
+        1,
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(urlPathEqualTo("/result")));
+  }
+
+  @Test
+  void theFallbackAnswersWhenThePrimaryIsNotConfigured() {
+    stubRuns("[" + run("COMPLETE", 9, hoursAgo(1)) + "]");
+
+    RvfBuildStatus status = client("", wireMock.baseUrl(), "", "", "").getStatus();
+
+    assertThat(status.isReachable()).isTrue();
+    assertThat(status.getDaily().getTotalFailures()).isEqualTo(9);
+  }
+
+  @Test
+  void aServerWithNoRunListIsNotReportedAsBroken() {
+    // SNOMED International's RVF has no endpoint that lists runs. It is healthy and the
+    // credentials are right; it simply cannot answer, which the UI uses to show nothing at all.
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(404)));
+
+    RvfBuildStatus status = client("", wireMock.baseUrl(), "", "", "").getStatus();
+
+    assertThat(status.isConfigured()).isTrue();
+    assertThat(status.isReachable()).as("404 on /result is not the server being down").isTrue();
+    assertThat(status.isRunListSupported()).isFalse();
+  }
+
+  @Test
+  void aMethodNotAllowedOnTheRunListAlsoReadsAsUnsupported() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(405)));
+
+    assertThat(client("", wireMock.baseUrl(), "", "", "").getStatus().isRunListSupported())
+        .isFalse();
+  }
+
+  @Test
+  void aServerThatIsActuallyDownIsStillReportedUnreachable() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(503)));
+
+    RvfBuildStatus status = client("", wireMock.baseUrl(), "", "", "").getStatus();
+
+    assertThat(status.isReachable()).isFalse();
+    assertThat(status.isRunListSupported())
+        .as("a server that did not answer has not told us it cannot list runs")
+        .isFalse();
+  }
+
+  @Test
+  void aHalfConfiguredDeploymentMakesNoRequestsAtAll() {
+    client(wireMock.baseUrl(), "", "id", "secret").getStatus();
+
+    wireMock.verify(
+        0, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(urlEqualTo("/token")));
+    wireMock.verify(
+        0,
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(urlPathEqualTo("/result")));
+  }
+
+  @Test
+  void missingCredentialsCountAsNotConfigured() {
+    // The address has a working default, so checking it alone would leave any deployment that has
+    // not been issued credentials showing a red "unreachable" icon for ever.
+    assertThat(client(wireMock.baseUrl(), "", "secret").getStatus().isConfigured()).isFalse();
+    assertThat(client(wireMock.baseUrl(), "id", "").getStatus().isConfigured()).isFalse();
+    assertThat(client(wireMock.baseUrl(), "   ", "   ").getStatus().isConfigured()).isFalse();
+  }
+
+  @Test
+  void anUnconfiguredDeploymentMakesNoRequestsAtAll() {
+    client("", "", "").getStatus();
+
+    wireMock.verify(
+        0, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(urlEqualTo("/token")));
+    wireMock.verify(
+        0,
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(urlPathEqualTo("/result")));
+  }
+
+  @Test
+  void sendsTheBearerTokenAndTheRunLimit() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(1)) + "]");
+
+    client().getStatus();
+
+    wireMock.verify(
+        com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor(urlPathEqualTo("/result"))
+            .withHeader("Authorization", equalTo("Bearer test-token"))
+            .withQueryParam("limit", equalTo("50")));
+  }
+
+  @Test
+  void asksForATokenOnlyOnceAcrossSeveralReads() {
+    stubRuns("[" + run("COMPLETE", 0, hoursAgo(1)) + "]");
+
+    RvfBuildStatusClient client = client();
+    client.getStatus();
+    client.getStatus();
+
+    wireMock.verify(
+        1, com.github.tomakehurst.wiremock.client.WireMock.postRequestedFor(urlEqualTo("/token")));
+  }
+
+  /**
+   * Whether Release Validation is offered at all, which the menu reads through /config.
+   *
+   * <p>Either server is enough. A deployment with only SNOMED International's address configured
+   * still has a working page, so gating on the NCTS address alone would hide it from them.
+   */
+  @Test
+  void theFallbackAddressAloneIsEnoughToOfferTheMenuItem() {
+    assertThat(client("", wireMock.baseUrl(), "", "", "").isConfigured()).isTrue();
+  }
+
+  @Test
+  void thePrimaryWithItsCredentialsIsEnoughToOfferTheMenuItem() {
+    assertThat(client().isConfigured()).isTrue();
+  }
+
+  @Test
+  void neitherAddressMeansTheMenuItemIsNotOffered() {
+    assertThat(client("", "", "", "", "").isConfigured()).isFalse();
+  }
+
+  @Test
+  void aPrimaryAddressMissingItsCredentialsDoesNotOfferTheMenuItem() {
+    // Half-configured is not configured: the page would open and never be able to load a run.
+    assertThat(client(wireMock.baseUrl(), "", "", "", "").isConfigured()).isFalse();
+  }
+}

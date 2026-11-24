@@ -15,7 +15,9 @@
  */
 package au.gov.digitalhealth.lingo.controllers;
 
+import au.gov.digitalhealth.lingo.service.RvfBuildStatusClient;
 import au.gov.digitalhealth.lingo.service.ServiceStatus;
+import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuildStatus;
 import au.gov.digitalhealth.lingo.service.ServiceStatus.SnowstormStatus;
 import au.gov.digitalhealth.lingo.service.ServiceStatus.Status;
 import au.gov.digitalhealth.lingo.service.SnowstormClient;
@@ -41,6 +43,7 @@ public class StatusController {
   SnowstormClient snowstormClient;
   IdentifierSource identifierSource;
   EntityManager entityManager;
+  RvfBuildStatusClient rvfBuildStatusClient;
   String schemaVersion;
 
   @Value("${ihtsdo.ap.codeSystem}")
@@ -50,11 +53,13 @@ public class StatusController {
       TaskManagerClient taskManagerClient,
       SnowstormClient snowstormClient,
       IdentifierSource identifierSource,
-      EntityManager entityManager) {
+      EntityManager entityManager,
+      RvfBuildStatusClient rvfBuildStatusClient) {
     this.taskManagerClient = taskManagerClient;
     this.snowstormClient = snowstormClient;
     this.identifierSource = identifierSource;
     this.entityManager = entityManager;
+    this.rvfBuildStatusClient = rvfBuildStatusClient;
   }
 
   @GetMapping(value = "")
@@ -63,12 +68,14 @@ public class StatusController {
     SnowstormStatus snowstormStatus = snowstormClient.getStatus(codeSystem);
     Status cisStatus = identifierSource.getStatus();
     Status databaseStatus = getDatabaseStatus();
+    RvfBuildStatus rvfBuildStatus = rvfBuildStatusClient.getStatus();
 
     return ServiceStatus.builder()
         .authoringPlatform(apStatus)
         .snowstorm(snowstormStatus)
         .cis(cisStatus)
         .database(databaseStatus)
+        .rvfBuild(rvfBuildStatus)
         .build();
   }
 

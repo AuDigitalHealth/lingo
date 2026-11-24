@@ -23,6 +23,8 @@ import static au.gov.digitalhealth.lingo.util.CacheConstants.DESCRIPTION_VALIDAT
 import static au.gov.digitalhealth.lingo.util.CacheConstants.FHIR_CONCEPTS;
 import static au.gov.digitalhealth.lingo.util.CacheConstants.JIRA_USERS_CACHE;
 import static au.gov.digitalhealth.lingo.util.CacheConstants.PREFERRED_TERM_MAX_LENGTH;
+import static au.gov.digitalhealth.lingo.util.CacheConstants.RVF_ASSERTION_GROUPS_CACHE;
+import static au.gov.digitalhealth.lingo.util.CacheConstants.RVF_BUILD_STATUS_CACHE;
 import static au.gov.digitalhealth.lingo.util.CacheConstants.SNOWSTORM_BROWSER_CONCEPTS;
 import static au.gov.digitalhealth.lingo.util.CacheConstants.SNOWSTORM_CONCEPT;
 import static au.gov.digitalhealth.lingo.util.CacheConstants.SNOWSTORM_CONCEPTS_BY_IDS;
@@ -96,6 +98,14 @@ public class CacheManagerConfig {
 
     // Snowstorm and AP status (evicted every 60 s by scheduler)
     register(manager, spec(Duration.ofMinutes(5), 100), SNOWSTORM_STATUS_CACHE, AP_STATUS_CACHE);
+
+    // RVF build status. Its own entry because the daily build moves once a night, so there is
+    // nothing to gain from asking more often than this, and no scheduled eviction for it.
+    register(manager, spec(Duration.ofMinutes(10), 10), RVF_BUILD_STATUS_CACHE);
+
+    // The assertion corpus changes only when one is published, and it is the same answer for
+    // every run, so it is held far longer than a run's status.
+    register(manager, spec(Duration.ofHours(6), 2), RVF_ASSERTION_GROUPS_CACHE);
 
     // Snowstorm/FHIR terminology lookups
     register(

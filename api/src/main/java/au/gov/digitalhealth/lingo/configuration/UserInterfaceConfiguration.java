@@ -53,4 +53,13 @@ public class UserInterfaceConfiguration {
   List<String> snodineExtensionModules;
 
   String appEnvironment;
+
+  /**
+   * Whether a validation server is set up, and so whether Release Validation is offered at all.
+   *
+   * <p>Either server will do - the NCTS one or SNOMED International's - because the page reads
+   * whichever answers. Decided on the server: the addresses and the primary's credentials are not
+   * sent to the browser, so it cannot work this out for itself.
+   */
+  boolean rvfConfigured;
 }

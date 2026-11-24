@@ -28,6 +28,7 @@ import { StyledSnackbar } from '../components/styled/StyledSnackbar.tsx';
 import ECLRefsetRoutes from './ECLRefsetRoutes.tsx';
 import { ExternalRequestorsSettings } from '../pages/settings/ExternalRequestorsSettings.tsx';
 import Jobs from '../pages/jobs/Jobs.tsx';
+import RvfDailyBuild from '../pages/rvf/RvfDailyBuild.tsx';
 import MyBacklog from '../pages/tickets/MyBacklog.tsx';
 import { FilterSettings } from '../pages/settings/FilterSettings.tsx';
 import { ExternalProcessesSettings } from '../pages/settings/ExternalProcessesSettings.tsx';
@@ -104,6 +105,10 @@ export const browserRouter = createBrowserRouter(
       >
         <Route path="" element={<></>} />
         <Route path="/dashboard/jobs" element={<Jobs />}></Route>
+        <Route
+          path="/dashboard/release-validation"
+          element={<RvfDailyBuild />}
+        ></Route>
         {/* All Tasks Routes */}
         <Route path="/dashboard/tasks" element={<TasksRoutes />}>
           <Route

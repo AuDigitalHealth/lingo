@@ -747,8 +747,6 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) @rc-component/trigger@2.3.1
 
-    (MIT) @remirror/core-constants@3.0.0
-
     (MIT) @remix-run/router@1.23.3
 
     (Apache-2.0) @rjsf/core@5.24.13
@@ -797,91 +795,91 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) @tanstack/react-query@5.101.0
 
-    (MIT) @tiptap/core@3.10.1
+    (MIT) @tiptap/core@3.30.5
 
-    (MIT) @tiptap/extension-blockquote@3.10.1
+    (MIT) @tiptap/extension-blockquote@3.30.5
 
-    (MIT) @tiptap/extension-bold@3.10.1
+    (MIT) @tiptap/extension-bold@3.30.5
 
-    (MIT) @tiptap/extension-bubble-menu@3.27.1
+    (MIT) @tiptap/extension-bubble-menu@3.31.3
 
-    (MIT) @tiptap/extension-bullet-list@3.10.1
+    (MIT) @tiptap/extension-bullet-list@3.30.5
 
-    (MIT) @tiptap/extension-code@3.10.1
+    (MIT) @tiptap/extension-code@3.30.5
 
-    (MIT) @tiptap/extension-code-block@3.10.1
+    (MIT) @tiptap/extension-code-block@3.30.5
 
-    (MIT) @tiptap/extension-color@3.10.1
+    (MIT) @tiptap/extension-color@3.30.5
 
-    (MIT) @tiptap/extension-document@3.10.1
+    (MIT) @tiptap/extension-document@3.30.5
 
-    (MIT) @tiptap/extension-dropcursor@3.10.1
+    (MIT) @tiptap/extension-dropcursor@3.30.5
 
-    (MIT) @tiptap/extension-floating-menu@3.27.1
+    (MIT) @tiptap/extension-floating-menu@3.31.3
 
-    (MIT) @tiptap/extension-font-family@3.10.1
+    (MIT) @tiptap/extension-font-family@3.30.5
 
-    (MIT) @tiptap/extension-gapcursor@3.10.1
+    (MIT) @tiptap/extension-gapcursor@3.30.5
 
-    (MIT) @tiptap/extension-hard-break@3.10.1
+    (MIT) @tiptap/extension-hard-break@3.30.5
 
-    (MIT) @tiptap/extension-heading@3.27.1
+    (MIT) @tiptap/extension-heading@3.30.5
 
-    (MIT) @tiptap/extension-highlight@3.10.1
+    (MIT) @tiptap/extension-highlight@3.30.5
 
-    (MIT) @tiptap/extension-horizontal-rule@3.10.1
+    (MIT) @tiptap/extension-horizontal-rule@3.30.5
 
     (MIT) @tiptap/extension-image@3.27.1
 
-    (MIT) @tiptap/extension-italic@3.10.1
+    (MIT) @tiptap/extension-italic@3.30.5
 
-    (MIT) @tiptap/extension-link@3.10.1
+    (MIT) @tiptap/extension-link@3.30.5
 
-    (MIT) @tiptap/extension-list@3.27.1
+    (MIT) @tiptap/extension-list@3.30.5
 
-    (MIT) @tiptap/extension-list-item@3.10.1
+    (MIT) @tiptap/extension-list-item@3.30.5
 
-    (MIT) @tiptap/extension-list-keymap@3.27.1
+    (MIT) @tiptap/extension-list-keymap@3.30.5
 
-    (MIT) @tiptap/extension-ordered-list@3.10.1
+    (MIT) @tiptap/extension-ordered-list@3.30.5
 
-    (MIT) @tiptap/extension-paragraph@3.10.1
+    (MIT) @tiptap/extension-paragraph@3.30.5
 
-    (MIT) @tiptap/extension-placeholder@3.10.1
+    (MIT) @tiptap/extension-placeholder@3.30.5
 
-    (MIT) @tiptap/extension-strike@3.10.1
+    (MIT) @tiptap/extension-strike@3.30.5
 
-    (MIT) @tiptap/extension-subscript@3.10.1
+    (MIT) @tiptap/extension-subscript@3.30.5
 
-    (MIT) @tiptap/extension-superscript@3.10.1
+    (MIT) @tiptap/extension-superscript@3.30.5
 
-    (MIT) @tiptap/extension-table@3.27.1
+    (MIT) @tiptap/extension-table@3.30.5
 
-    (MIT) @tiptap/extension-table-cell@3.10.1
+    (MIT) @tiptap/extension-table-cell@3.30.5
 
-    (MIT) @tiptap/extension-table-header@3.10.1
+    (MIT) @tiptap/extension-table-header@3.30.5
 
-    (MIT) @tiptap/extension-table-row@3.10.1
+    (MIT) @tiptap/extension-table-row@3.30.5
 
-    (MIT) @tiptap/extension-task-item@3.10.1
+    (MIT) @tiptap/extension-task-item@3.30.5
 
-    (MIT) @tiptap/extension-task-list@3.10.1
+    (MIT) @tiptap/extension-task-list@3.30.5
 
-    (MIT) @tiptap/extension-text@3.10.1
+    (MIT) @tiptap/extension-text@3.30.5
 
-    (MIT) @tiptap/extension-text-align@3.10.1
+    (MIT) @tiptap/extension-text-align@3.30.5
 
-    (MIT) @tiptap/extension-text-style@3.10.1
+    (MIT) @tiptap/extension-text-style@3.30.5
 
-    (MIT) @tiptap/extension-underline@3.10.1
+    (MIT) @tiptap/extension-underline@3.30.5
 
-    (MIT) @tiptap/extensions@3.27.1
+    (MIT) @tiptap/extensions@3.30.5
 
-    (MIT) @tiptap/pm@3.10.1
+    (MIT) @tiptap/pm@3.30.5
 
-    (MIT) @tiptap/react@3.10.1
+    (MIT) @tiptap/react@3.30.5
 
-    (MIT) @tiptap/starter-kit@3.10.1
+    (MIT) @tiptap/starter-kit@3.30.5
 
     (MIT) @types/antlr4@4.12.0
 
@@ -901,15 +899,9 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) @types/hoist-non-react-statics@3.3.7
 
-    (MIT) @types/linkify-it@5.0.0
-
     (MIT) @types/lodash@4.17.24
 
-    (MIT) @types/markdown-it@14.1.2
-
     (MIT) @types/mdast@4.0.4
-
-    (MIT) @types/mdurl@2.0.0
 
     (MIT) @types/ms@2.1.0
 
@@ -965,13 +957,11 @@ software may also be identified in separate files distributed with the Software.
 
     (BSD-3-Clause) antlr4ts@0.5.0-alpha.4
 
-    (Python-2.0) argparse@2.0.1
-
     (MIT) asynckit@0.4.0
 
     (MIT) attr-accept@2.2.5
 
-    (MIT) axios@1.18.0
+    (MIT) axios@1.20.0
 
     (MIT) babel-plugin-macros@3.1.0
 
@@ -1021,8 +1011,6 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) cosmiconfig@7.1.0
 
-    (MIT) crelt@1.0.6
-
     (BSD-3-Clause) crypt@0.0.2
 
     (MIT) csstype@3.2.3
@@ -1051,9 +1039,7 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) dom-helpers@5.2.1
 
-    ((MPL-2.0 OR Apache-2.0)) dompurify@3.2.6
-
-    ((MPL-2.0 OR Apache-2.0)) dompurify@3.2.7
+    ((MPL-2.0 OR Apache-2.0)) dompurify@3.4.17
 
     (BSD-2-Clause) dotenv@16.6.1
 
@@ -1066,8 +1052,6 @@ software may also be identified in separate files distributed with the Software.
     (MIT) engine.io-client@6.6.6
 
     (MIT) engine.io-parser@5.2.3
-
-    (BSD-2-Clause) entities@4.5.0
 
     (MIT) error-ex@1.3.4
 
@@ -1105,7 +1089,9 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) fast-deep-equal@3.1.3
 
-    (BSD-3-Clause) fast-uri@3.1.5
+    (MIT) fast-equals@5.4.2
+
+    (BSD-3-Clause) fast-uri@3.1.7
 
     (Apache-2.0) faye-websocket@0.11.4
 
@@ -1115,7 +1101,7 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) find-root@1.1.0
 
-    (MIT) follow-redirects@1.16.0
+    (MIT) follow-redirects@1.16.2
 
     (MIT) form-data@4.0.6
 
@@ -1201,8 +1187,6 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) lines-and-columns@1.2.4
 
-    (MIT) linkify-it@5.0.2
-
     (MIT) linkifyjs@4.3.3
 
     (MIT) lodash@4.18.1
@@ -1214,8 +1198,6 @@ software may also be identified in separate files distributed with the Software.
     (MIT) longest-streak@3.1.0
 
     (MIT) loose-envify@1.4.0
-
-    (MIT) markdown-it@14.2.0
 
     (MIT) markdown-table@3.0.4
 
@@ -1256,8 +1238,6 @@ software may also be identified in separate files distributed with the Software.
     (MIT) mdast-util-to-markdown@2.1.2
 
     (MIT) mdast-util-to-string@4.0.0
-
-    (MIT) mdurl@2.0.0
 
     (MIT) micromark@4.0.2
 
@@ -1375,8 +1355,6 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) prosemirror-changeset@2.4.1
 
-    (MIT) prosemirror-collab@1.3.1
-
     (MIT) prosemirror-commands@1.7.1
 
     (MIT) prosemirror-dropcursor@1.8.2
@@ -1389,13 +1367,7 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) prosemirror-keymap@1.2.3
 
-    (MIT) prosemirror-markdown@1.13.4
-
-    (MIT) prosemirror-menu@1.3.2
-
-    (MIT) prosemirror-model@1.25.9
-
-    (MIT) prosemirror-schema-basic@1.2.4
+    (MIT) prosemirror-model@1.25.12
 
     (MIT) prosemirror-schema-list@1.5.1
 
@@ -1403,15 +1375,11 @@ software may also be identified in separate files distributed with the Software.
 
     (MIT) prosemirror-tables@1.8.5
 
-    (MIT) prosemirror-trailing-node@3.0.0
-
     (MIT) prosemirror-transform@1.12.0
 
-    (MIT) prosemirror-view@1.41.9
+    (MIT) prosemirror-view@1.42.6
 
     (MIT) proxy-from-env@2.1.0
-
-    (MIT) punycode.js@2.3.1
 
     (MIT) query-string@4.3.4
 
@@ -1622,8 +1590,6 @@ software may also be identified in separate files distributed with the Software.
     (Apache-2.0) typescript@5.9.3
 
     (MIT) ua-parser-js@1.0.41
-
-    (MIT) uc.micro@2.1.0
 
     (MIT) unified@11.0.5
 

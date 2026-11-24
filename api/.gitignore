@@ -9,3 +9,5 @@ src/main/resources/application-local.properties
 src/main/resources/application-amtuat.properties
 src/main/resources/application-dc4h.properties
 src/main/resources/application-nmpcuat.properties
+src/main/resources/application-dev.properties
+src/main/resources/application-dc4h-backup.properties

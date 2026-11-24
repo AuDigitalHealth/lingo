@@ -41,6 +41,8 @@ public class CacheConstants {
   public static final String SNOWSTORM_HIST_ASSOC_FOR_BRANCH =
       "snowstorm-historical-associations-for-branch";
   public static final String FHIR_CONCEPTS = "fhir-concepts";
+  public static final String RVF_BUILD_STATUS_CACHE = "rvf-build-status";
+  public static final String RVF_ASSERTION_GROUPS_CACHE = "rvf-assertion-groups";
 
   private CacheConstants() {
     throw new IllegalStateException("Utility class");

@@ -1,0 +1,415 @@
+///
+/// Copyright 2024 Australian Digital Health Agency ABN 84 425 496 912.
+///
+/// Licensed under the Apache License, Version 2.0 (the "License");
+/// you may not use this file except in compliance with the License.
+/// You may obtain a copy of the License at
+///
+///   http://www.apache.org/licenses/LICENSE-2.0
+///
+/// Unless required by applicable law or agreed to in writing, software
+/// distributed under the License is distributed on an "AS IS" BASIS,
+/// WITHOUT WARRANTIES OR CONDITIONS OF ANY KIND, either express or implied.
+/// See the License for the specific language governing permissions and
+/// limitations under the License.
+///
+
+import { describe, expect, it } from 'vitest';
+import {
+  affectedConceptsText,
+  compareFailures,
+  conceptIdOf,
+  groupsForAssertion,
+  parseRvfFailures,
+  parseRvfReport,
+} from './rvfParser';
+
+/**
+ * Shapes here are taken from the daily build report on the NCTS server - run 1795119535906, 1,511
+ * assertions with 8 failures and 10 warnings. The parser reads a large document from another
+ * system, so what is pinned here is mostly what it does when a field is missing, renamed or
+ * carries a sentinel: a blank cell is an acceptable answer, a blank page is not.
+ */
+
+const report = (overrides: Record<string, unknown> = {}) => ({
+  status: 'COMPLETE',
+  rvfValidationResult: {
+    startTime: 'Nov 16, 2026, 8:19:50 PM',
+    endTime: 'Nov 16, 2026, 8:28:17 PM',
+    totalRF2FilesLoaded: 0,
+    validationConfig: {
+      testFileName:
+        'SnomedCT_ManagedServiceAU_DAILYBUILD_BETA_AU1000036_20261130T120000Z.zip',
+      groupsList: ['amtv4', 'AustralianEdition'],
+    },
+    reportSummary: {
+      SQL: 'Validations executed. Failures count: 7',
+      MRCM: 'Validations executed. Failures count: 1',
+      TRACEABILITY: 'Validations are disabled.',
+    },
+    TestResult: {
+      totalTestsRun: 1511,
+      totalFailures: 8,
+      totalWarnings: 10,
+      totalSkips: 0,
+      totalTestsIncomplete: 0,
+      timeTakenInSeconds: 2940,
+      assertionsFailed: [
+        {
+          assertionUuid: 'd1c0e34d-eb78-f6a4-9e6e-6c4b96ecad85',
+          testType: 'SQL',
+          testCategory: 'amtv4',
+          assertionText:
+            'All active members of AUEDRS simple type refsets are active.sql',
+          failureCount: 511,
+          firstNInstances: [
+            {
+              componentId: '733354000',
+              detail: 'All active members of AUEDRS simple type refsets',
+            },
+          ],
+        },
+      ],
+      assertionsWarning: [
+        {
+          assertionUuid: 'aaaa1111-0000-0000-0000-000000000000',
+          testType: 'DROOL_RULES',
+          assertionText: 'Active terms sharing first word…',
+          failureCount: 91,
+          firstNInstances: [],
+        },
+      ],
+    },
+    ...((overrides.rvfValidationResult as object) ?? {}),
+  },
+  ...overrides,
+});
+
+describe('parseRvfReport', () => {
+  it('reads the headline figures of a real daily build', () => {
+    const parsed = parseRvfReport(report(), '1795119535906', 'ncts-20261130');
+
+    expect(parsed.runId).toBe('1795119535906');
+    expect(parsed.storageLocation).toBe('ncts-20261130');
+    expect(parsed.status).toBe('COMPLETE');
+    expect(parsed.testFileName).toContain('DAILYBUILD_BETA');
+    expect(parsed.counts.testsRun).toBe(1511);
+    expect(parsed.counts.failures).toBe(8);
+    expect(parsed.counts.warnings).toBe(10);
+    expect(parsed.timeTakenSeconds).toBe(2940);
+    expect(parsed.groups).toEqual(['amtv4', 'AustralianEdition']);
+  });
+
+  it('works out the pass rate to one decimal place', () => {
+    // 1511 run, 8 failed, 10 warned -> 1493 passed -> 98.8%
+    expect(parseRvfReport(report(), '1').counts.passRate).toBe(98.8);
+  });
+
+  it('reports a pass rate of zero rather than dividing by it', () => {
+    const empty = parseRvfReport(
+      { rvfValidationResult: { TestResult: { totalTestsRun: 0 } } },
+      '1',
+    );
+    expect(empty.counts.passRate).toBe(0);
+  });
+
+  it('separates failures from warnings', () => {
+    const parsed = parseRvfReport(report(), '1');
+
+    expect(parsed.failures).toHaveLength(1);
+    expect(parsed.warnings).toHaveLength(1);
+    expect(parsed.failures[0].type).toBe('SQL');
+    expect(parsed.warnings[0].type).toBe('DROOL_RULES');
+  });
+
+  it('reads an assertion and the sample rows it carries', () => {
+    const [failure] = parseRvfReport(report(), '1').failures;
+
+    expect(failure.uuid).toBe('d1c0e34d-eb78-f6a4-9e6e-6c4b96ecad85');
+    expect(failure.text).toContain('AUEDRS');
+    expect(failure.failureCount).toBe(511);
+    expect(failure.instances).toHaveLength(1);
+    expect(failure.instances[0].componentId).toBe('733354000');
+  });
+
+  it('treats a failure count of -1 as an assertion that never completed', () => {
+    // RVF's sentinel. Printed as a count it would read as nonsense, and counted it would make the
+    // totals disagree with the report it came from.
+    const raw = report();
+    raw.rvfValidationResult.TestResult.assertionsFailed[0].failureCount = -1;
+
+    const [failure] = parseRvfReport(raw, '1').failures;
+
+    expect(failure.neverCompleted).toBe(true);
+    expect(failure.failureCount).toBe(0);
+  });
+
+  it('keeps the per-phase summary as RVF words it', () => {
+    const parsed = parseRvfReport(report(), '1');
+
+    expect(parsed.phaseSummary.SQL).toContain('Failures count: 7');
+    expect(parsed.phaseSummary.TRACEABILITY).toBe('Validations are disabled.');
+  });
+
+  it('survives a report with nothing in it', () => {
+    const parsed = parseRvfReport({}, '1');
+
+    expect(parsed.counts.testsRun).toBe(0);
+    expect(parsed.failures).toEqual([]);
+    expect(parsed.warnings).toEqual([]);
+    expect(parsed.groups).toEqual([]);
+  });
+
+  it('survives a report that is not an object at all', () => {
+    // A field that moves should cost a blank cell, not a blank page.
+    expect(() => parseRvfReport(null, '1')).not.toThrow();
+    expect(() => parseRvfReport('not json', '1')).not.toThrow();
+    expect(parseRvfReport([], '1').counts.failures).toBe(0);
+  });
+
+  it('copes with an assertion missing every optional field', () => {
+    const [failure] = parseRvfReport(
+      {
+        rvfValidationResult: { TestResult: { assertionsFailed: [{}] } },
+      },
+      '1',
+    ).failures;
+
+    expect(failure.uuid).toBeUndefined();
+    expect(failure.failureCount).toBe(0);
+    expect(failure.instances).toEqual([]);
+  });
+});
+
+describe('parseRvfFailures', () => {
+  it('reads a bare array of rows', () => {
+    const rows = parseRvfFailures([
+      {
+        conceptId: '267207004',
+        componentId: 'dabfe68d',
+        detail: 'Reference component id…',
+      },
+    ]);
+
+    expect(rows).toHaveLength(1);
+    expect(rows[0].conceptId).toBe('267207004');
+    expect(rows[0].componentId).toBe('dabfe68d');
+  });
+
+  it('reads rows wrapped in an object', () => {
+    // The endpoint is documented as returning anything, so neither shape is assumed.
+    expect(parseRvfFailures({ rows: [{ componentId: '1' }] })).toHaveLength(1);
+    expect(parseRvfFailures({ items: [{ componentId: '1' }] })).toHaveLength(1);
+  });
+
+  it('keeps a row that names no concept', () => {
+    // Over half the rows in a real daily build have no conceptId at all.
+    const [row] = parseRvfFailures([{ componentId: '733354000' }]);
+
+    expect(row.componentId).toBe('733354000');
+    expect(row.conceptId).toBeUndefined();
+  });
+
+  it('keeps an FSN where RVF supplied one', () => {
+    // Drools and MRCM rows carry one; nothing else does.
+    const [row] = parseRvfFailures([
+      { conceptId: '81257011000036108', conceptFsn: 'Mannitol 0 mg powder' },
+    ]);
+
+    expect(row.conceptFsn).toBe('Mannitol 0 mg powder');
+  });
+
+  it('returns nothing for an answer it cannot read', () => {
+    expect(parseRvfFailures(null)).toEqual([]);
+    expect(parseRvfFailures({})).toEqual([]);
+    expect(parseRvfFailures('nope')).toEqual([]);
+  });
+});
+
+describe('groupsForAssertion', () => {
+  const corpus = {
+    'd1c0e34d-eb78-f6a4-9e6e-6c4b96ecad85': ['amtv4', 'never-run-group'],
+    bbbb2222: ['component-centric-validation', 'AustralianEdition'],
+    cccc3333: [],
+  };
+
+  it('narrows to the groups the run actually used', () => {
+    // An assertion can sit in groups this run never executed; listing those would suggest it was
+    // checked against them.
+    expect(
+      groupsForAssertion(corpus, 'd1c0e34d-eb78-f6a4-9e6e-6c4b96ecad85', [
+        'amtv4',
+        'AustralianEdition',
+      ]),
+    ).toEqual(['amtv4']);
+  });
+
+  it('returns several groups where an assertion belongs to several', () => {
+    expect(
+      groupsForAssertion(corpus, 'bbbb2222', [
+        'component-centric-validation',
+        'AustralianEdition',
+        'amtv4',
+      ]),
+    ).toEqual(['component-centric-validation', 'AustralianEdition']);
+  });
+
+  it('matches regardless of case, so a case difference cannot lose the join', () => {
+    expect(
+      groupsForAssertion(corpus, 'BBBB2222', ['AustralianEdition']),
+    ).toEqual(['AustralianEdition']);
+  });
+
+  it('returns every group when the run names none', () => {
+    expect(groupsForAssertion(corpus, 'bbbb2222', [])).toEqual([
+      'component-centric-validation',
+      'AustralianEdition',
+    ]);
+  });
+
+  it('returns nothing for an assertion the corpus does not place in a group', () => {
+    expect(groupsForAssertion(corpus, 'cccc3333', ['amtv4'])).toEqual([]);
+  });
+
+  it('returns nothing for an assertion the corpus has never heard of', () => {
+    // Ordinary: a corpus moves when one is published, so an older run can carry assertions it no
+    // longer describes.
+    expect(groupsForAssertion(corpus, 'unknown-uuid', ['amtv4'])).toEqual([]);
+  });
+
+  it('returns nothing when the corpus could not be fetched', () => {
+    expect(groupsForAssertion(undefined, 'bbbb2222', ['amtv4'])).toEqual([]);
+    expect(groupsForAssertion({}, 'bbbb2222', ['amtv4'])).toEqual([]);
+  });
+
+  it('returns nothing for an assertion with no uuid', () => {
+    expect(groupsForAssertion(corpus, undefined, ['amtv4'])).toEqual([]);
+  });
+});
+
+describe('conceptIdOf', () => {
+  it('prefers the conceptId RVF gave', () => {
+    expect(
+      conceptIdOf({ conceptId: '267207004', componentId: 'dabfe68d-5486' }),
+    ).toBe('267207004');
+  });
+
+  it('reads a componentId that is itself a concept', () => {
+    // A refset assertion reports the referenced component, which is a concept, and leaves
+    // conceptId empty. Without this, several hundred rows in a daily report cannot be named.
+    expect(conceptIdOf({ componentId: '609285001' })).toBe('609285001');
+    expect(conceptIdOf({ componentId: '733354000' })).toBe('733354000');
+  });
+
+  it('reads the long form partition too', () => {
+    expect(conceptIdOf({ componentId: '81257011000036108' })).toBe(
+      '81257011000036108',
+    );
+  });
+
+  it('ignores a description id', () => {
+    // Partition 01: asking Snowstorm to name a description as a concept is the wrong question.
+    expect(conceptIdOf({ componentId: '1221171000168013' })).toBeUndefined();
+  });
+
+  it('ignores a refset member UUID', () => {
+    expect(
+      conceptIdOf({ componentId: 'dabfe68d-5486-4a31-92c6-91afe2eff770' }),
+    ).toBeUndefined();
+  });
+
+  it('ignores a row with no identifier at all', () => {
+    expect(conceptIdOf({})).toBeUndefined();
+    expect(conceptIdOf({ componentId: '' })).toBeUndefined();
+  });
+});
+
+describe('compareFailures', () => {
+  const a = { uuid: 'aaa' };
+  const b = { uuid: 'bbb' };
+  const c = { uuid: 'ccc' };
+
+  it('finds the failure that appeared overnight', () => {
+    const { newlyFailing } = compareFailures([a, b], [a]);
+
+    expect([...newlyFailing]).toEqual(['bbb']);
+  });
+
+  it('finds the failure that has gone', () => {
+    expect(compareFailures([a], [a, b]).fixed).toBe(1);
+  });
+
+  it('spots a swap behind an unchanged total', () => {
+    // Two failures last night, two tonight - but not the same two, which a count cannot show.
+    const { newlyFailing, fixed } = compareFailures([a, c], [a, b]);
+
+    expect([...newlyFailing]).toEqual(['ccc']);
+    expect(fixed).toBe(1);
+  });
+
+  it('calls nothing new when there is no earlier run', () => {
+    // Everything is new in a first run, which makes the label meaningless rather than useful.
+    const { newlyFailing, fixed } = compareFailures([a, b], undefined);
+
+    expect(newlyFailing.size).toBe(0);
+    expect(fixed).toBeUndefined();
+  });
+
+  it('reports nothing new when the same failures stand', () => {
+    const { newlyFailing, fixed } = compareFailures([a, b], [a, b]);
+
+    expect(newlyFailing.size).toBe(0);
+    expect(fixed).toBe(0);
+  });
+
+  it('ignores assertions carrying no uuid, which cannot be matched', () => {
+    expect(compareFailures([{}, a], [a]).newlyFailing.size).toBe(0);
+  });
+});
+
+describe('affectedConceptsText', () => {
+  it('writes the name then the identifier, one per line', () => {
+    const text = affectedConceptsText([
+      {
+        conceptId: '81257011000036108',
+        conceptFsn:
+          'Mannitol 0 mg powder for inhalation, 1 capsule (clinical drug)',
+      },
+      {
+        conceptId: '80146011000036104',
+        conceptFsn:
+          'Aridol (mannitol 0 mg) powder for inhalation, 1 capsule (branded clinical drug)',
+      },
+    ]);
+
+    expect(text).toBe(
+      'Mannitol 0 mg powder for inhalation, 1 capsule (clinical drug) 81257011000036108\n' +
+        'Aridol (mannitol 0 mg) powder for inhalation, 1 capsule (branded clinical drug) 80146011000036104',
+    );
+  });
+
+  it('writes the identifier alone where there is no name', () => {
+    expect(affectedConceptsText([{ componentId: '609285001' }])).toBe(
+      '609285001',
+    );
+  });
+
+  it('falls back to the component id for a row that is not a concept', () => {
+    // A refset member UUID is still worth copying; it is what identifies the offending row.
+    expect(
+      affectedConceptsText([
+        { componentId: 'dabfe68d-5486-4a31-92c6-91afe2eff770' },
+      ]),
+    ).toBe('dabfe68d-5486-4a31-92c6-91afe2eff770');
+  });
+
+  it('skips a row carrying no identifier at all', () => {
+    expect(affectedConceptsText([{}, { componentId: '609285001' }])).toBe(
+      '609285001',
+    );
+  });
+
+  it('copies nothing for no rows', () => {
+    expect(affectedConceptsText([])).toBe('');
+  });
+});

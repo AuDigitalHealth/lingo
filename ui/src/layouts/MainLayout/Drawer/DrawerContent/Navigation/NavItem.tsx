@@ -4,6 +4,7 @@ import { Link } from 'react-router-dom';
 // material-ui
 import { useTheme } from '@mui/material/styles';
 import {
+  Badge,
   Avatar,
   Chip,
   ListItemButton,
@@ -78,8 +79,37 @@ const NavItem = ({ item, level, title }: Props) => {
     listItemProps = { component: 'a', href: item.url, target: itemTarget };
   }
 
-  const itemIcon = item.icon ? (
-    <span className="material-symbols-outlined">{item.icon}</span>
+  // The count sits on the icon rather than beside the label, so it is still there when the drawer
+  // is collapsed to a rail - which is where someone glances to see whether anything needs looking
+  // at. The trailing chip only renders when the drawer is open, so on its own it disappears
+  // exactly when it is most wanted.
+  // Either a Material Symbols name or a drawn component, so an icon the symbol set does not
+  // have does not force every other item to become one too.
+  const symbolName = typeof item.icon === 'string' ? item.icon : undefined;
+  const Glyph = symbolName
+    ? () => <span className="material-symbols-outlined">{symbolName}</span>
+    : (item.icon as React.ComponentType | undefined);
+
+  const itemIcon = Glyph ? (
+    item.chip ? (
+      <Badge
+        badgeContent={item.chip.label}
+        color={item.chip.color ?? 'error'}
+        overlap="circular"
+        sx={{
+          '& .MuiBadge-badge': {
+            fontSize: '0.625rem',
+            height: 16,
+            minWidth: 16,
+            padding: '0 4px',
+          },
+        }}
+      >
+        <Glyph />
+      </Badge>
+    ) : (
+      <Glyph />
+    )
   ) : (
     false
   );
@@ -195,17 +225,21 @@ const NavItem = ({ item, level, title }: Props) => {
                   }
                 />
               )}
-              {(drawerOpen || (!drawerOpen && level !== 1)) && item.chip && (
-                <Chip
-                  color={item.chip.color}
-                  variant={item.chip.variant}
-                  size={item.chip.size}
-                  label={item.chip.label}
-                  avatar={
-                    item.chip.avatar && <Avatar>{item.chip.avatar}</Avatar>
-                  }
-                />
-              )}
+              {/* Only where there is no icon to carry it; otherwise the count would
+                  appear twice on the same row. */}
+              {!item.icon &&
+                (drawerOpen || (!drawerOpen && level !== 1)) &&
+                item.chip && (
+                  <Chip
+                    color={item.chip.color}
+                    variant={item.chip.variant}
+                    size={item.chip.size}
+                    label={item.chip.label}
+                    avatar={
+                      item.chip.avatar && <Avatar>{item.chip.avatar}</Avatar>
+                    }
+                  />
+                )}
             </ListItemButton>
           </Tooltip>
         ) : (
