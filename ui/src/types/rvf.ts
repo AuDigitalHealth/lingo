@@ -59,6 +59,11 @@ export interface RvfFailingSince {
   runs: number;
   /** The streak ran past what was looked at, so it is at least this long. */
   atLeast: boolean;
+  /**
+   * Every run looked at, newest first and this one included: true failed, false passed, null
+   * could not be read. Goes on past the streak, so a break in it shows as one.
+   */
+  history: (boolean | null)[];
 }
 
 export interface RvfCounts {

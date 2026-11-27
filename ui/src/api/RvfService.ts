@@ -73,9 +73,10 @@ const RvfService = {
   async getFailingSince(
     runId: string,
     source?: RvfSource,
+    kind: 'errors' | 'warnings' = 'errors',
   ): Promise<Record<string, RvfFailingSince>> {
     const response = await api.get(`/api/rvf/runs/${runId}/failing-since`, {
-      params: { source },
+      params: { source, kind },
     });
     return response.data as Record<string, RvfFailingSince>;
   },

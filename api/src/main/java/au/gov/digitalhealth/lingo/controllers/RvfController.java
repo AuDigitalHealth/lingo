@@ -71,7 +71,12 @@ public class RvfController {
   @GetMapping(value = "/runs", produces = MediaType.APPLICATION_JSON_VALUE)
   public List<RvfRun> runs(
       @RequestParam(defaultValue = "20") int limit, @RequestParam(required = false) String source) {
-    return rvfBuildStatusClient.listRuns(limit, RvfSource.of(source));
+    RvfSource which = RvfSource.of(source);
+    List<RvfRun> runs = rvfBuildStatusClient.listRuns(limit, which);
+    // Start on the failing-since history now rather than when a build is opened: the page holds a
+    // build back until that history is in, and by then it has usually already been read.
+    rvfBuildStatusClient.warmFailingSince(runs, which);
+    return runs;
   }
 
   /**
@@ -113,8 +118,11 @@ public class RvfController {
   public Map<String, RvfFailingSince> failingSince(
       @PathVariable String runId,
       @RequestParam(defaultValue = "10") int depth,
-      @RequestParam(required = false) String source) {
-    return rvfBuildStatusClient.failingSince(runId, depth, RvfSource.of(source));
+      @RequestParam(required = false) String source,
+      @RequestParam(defaultValue = "errors") String kind) {
+    // "warnings" for the warnings tab; anything else is the errors tab, as before.
+    return rvfBuildStatusClient.failingSince(
+        runId, depth, RvfSource.of(source), "warnings".equalsIgnoreCase(kind));
   }
 
   /**

@@ -19,11 +19,13 @@ import { useSearchParams } from 'react-router-dom';
 import {
   Box,
   Button,
+  ButtonGroup,
   Chip,
   Divider,
   Grid,
   InputAdornment,
   LinearProgress,
+  Skeleton,
   Stack,
   Tab,
   TablePagination,
@@ -51,20 +53,97 @@ import MainCard from '../../components/MainCard';
 import {
   useRvfAssertionGroups,
   useRvfFailingSince,
+  useRvfLatestRuns,
   useRvfReport,
   useRvfRuns,
   useRvfSources,
 } from '../../hooks/api/useRvf';
 import {
   compareFailures,
-  failingSinceLabel,
   groupsForAssertion,
+  sinceRank,
   sortFindings,
   SortKey,
 } from './rvfParser';
 import { useRvfDailyDiff } from '../../hooks/api/useRvfDailyDiff';
 import { RvfAssertion, RvfRun, RvfSource } from '../../types/rvf';
 import RvfFailureDrawer from './components/RvfFailureDrawer';
+import RvfFailingSinceCell from './components/RvfFailingSinceCell';
+
+/**
+ * The findings table's columns, shared by the header and every row so they line up: type,
+ * assertion, failing since, groups, failures, the open chevron. The assertion takes what is left
+ * and wraps within it; minmax(0, ...) lets it shrink below its longest word's width.
+ */
+const FINDINGS_COLUMNS = '90px minmax(0, 1fr) 180px 220px 130px 40px';
+
+/** "45 s", "23 min", "1 h 5 min" - how long a validation run took. */
+const durationLabel = (seconds: number): string => {
+  if (seconds < 60) return `${Math.round(seconds)} s`;
+  const minutes = Math.round(seconds / 60);
+  if (minutes < 60) return `${minutes} min`;
+  const rest = minutes % 60;
+  return `${Math.floor(minutes / 60)} h${rest > 0 ? ` ${rest} min` : ''}`;
+};
+
+/** Rows shaped like the findings table's, held in its place while the build is being read. */
+const FindingsSkeleton = () => (
+  <>
+    {[0, 1, 2, 3].map(row => (
+      <Box key={row}>
+        <Divider />
+        <Box
+          sx={{
+            display: 'grid',
+            gridTemplateColumns: FINDINGS_COLUMNS,
+            alignItems: 'center',
+            gap: 1,
+            px: 2,
+            py: 1.5,
+          }}
+        >
+          <Skeleton variant="rounded" width={40} height={22} />
+          <Skeleton variant="text" width="80%" />
+          <Box>
+            <Skeleton variant="rounded" width={92} height={12} />
+            <Skeleton variant="text" width={120} sx={{ fontSize: '0.7rem' }} />
+          </Box>
+          <Skeleton variant="rounded" width={70} height={22} />
+          <Skeleton variant="rounded" width={100} height={22} />
+          <span />
+        </Box>
+      </Box>
+    ))}
+  </>
+);
+
+/**
+ * The count on a source's tab: its newest run's failures, or its warnings where nothing failed,
+ * or nothing at all for a clean run - a zero badge would draw the eye to the one tab that does
+ * not need it.
+ */
+const sourceBadge = (
+  run?: RvfRun,
+): { count: number; title: string; color: string } | undefined => {
+  if (!run) return undefined;
+  const failures = run.totalFailures ?? 0;
+  if (failures > 0) {
+    return {
+      count: failures,
+      title: `${failures} failed`,
+      color: 'error.main',
+    };
+  }
+  const warnings = run.totalWarnings ?? 0;
+  if (warnings > 0) {
+    return {
+      count: warnings,
+      title: `${warnings} ${warnings === 1 ? 'warning' : 'warnings'}`,
+      color: 'warning.dark',
+    };
+  }
+  return undefined;
+};
 import RvfAssertionsDialog from './components/RvfAssertionsDialog';
 
 /**
@@ -273,6 +352,7 @@ const RvfDailyBuild = () => {
   const queryClient = useQueryClient();
   const [searchParams, setSearchParams] = useSearchParams();
   const { sources, sourcesLoading } = useRvfSources();
+  const latestRuns = useRvfLatestRuns(sources);
 
   // Which build is open lives in the URL, so a link to one opens that one. Both halves are
   // needed: the validation server will not return a report without its storage location.
@@ -475,15 +555,33 @@ const RvfDailyBuild = () => {
   // The run before the selected one, so a failure that is new can be told from one that has been
   // standing for weeks. A second report is a large fetch, which is why it follows the selection
   // rather than being pulled for every run in the strip.
-  const { report: previousReport } = useRvfReport(
-    diff.previous?.runId,
-    diff.previous?.storageLocation,
-    source,
-  );
+  const { report: previousReport, reportLoading: previousReportLoading } =
+    useRvfReport(diff.previous?.runId, diff.previous?.storageLocation, source);
 
   // How long each failure has been standing. Asked for apart from the report so the findings draw
   // at once and the tags fill in when the server has counted back through earlier builds.
-  const { failingSince } = useRvfFailingSince(selected?.runId, source);
+  const { failingSince, failingSinceLoading } = useRvfFailingSince(
+    selected?.runId,
+    source,
+  );
+  // The warnings tab's own history. Asked for alongside the errors', not when the tab is opened:
+  // it comes from the same cached report reads on the server so costs next to nothing, and
+  // waiting for the tab would bring back the late-arriving column the page is built to avoid.
+  const {
+    failingSince: warningSince,
+    failingSinceLoading: warningSinceLoading,
+  } = useRvfFailingSince(selected?.runId, source, 'warnings');
+
+  // The build is drawn once everything about it is in - its report, the one before it that the
+  // new and fixed counts come from, and both histories - rather than piece by piece. Parts
+  // arriving at different moments read as the page changing under the reader. A part that fails
+  // stops being loading, so a broken one cannot hold the rest back for good.
+  const buildLoading =
+    !!selected &&
+    (reportLoading ||
+      previousReportLoading ||
+      failingSinceLoading ||
+      warningSinceLoading);
 
   // Open the finding a link named, once the report it lives in has arrived. Only while nothing
   // is open, so a refetch cannot reopen a drawer the reader has closed.
@@ -506,6 +604,17 @@ const RvfDailyBuild = () => {
       report
         ? compareFailures(report.failures, previousReport?.failures)
         : { newlyFailing: new Set<string>(), fixed: undefined },
+    [report, previousReport],
+  );
+
+  // The same for warnings, for the NEW mark on the warnings tab. Only the new set is wanted: the
+  // Errors card's new and fixed counts are about failures.
+  const newlyWarning = useMemo(
+    () =>
+      report
+        ? compareFailures(report.warnings, previousReport?.warnings)
+            .newlyFailing
+        : new Set<string>(),
     [report, previousReport],
   );
 
@@ -534,8 +643,27 @@ const RvfDailyBuild = () => {
             groupsOf(a).some(group => group.toLowerCase().includes(term)),
         );
 
-    return sortFindings(matching, sort, newlyFailing, groupsOf);
-  }, [report, tab, search, assertionGroups, sort, newlyFailing]);
+    // Each tab against its own new set and history: the warnings tab ordered by which failures
+    // are new put its own new warnings anywhere.
+    const isNew = tab === 'errors' ? newlyFailing : newlyWarning;
+    const history = tab === 'errors' ? failingSince : warningSince;
+    const sinceOf = (a: RvfAssertion) =>
+      a.uuid === undefined
+        ? undefined
+        : sinceRank(isNew.has(a.uuid), history?.[a.uuid]);
+
+    return sortFindings(matching, sort, isNew, groupsOf, sinceOf);
+  }, [
+    report,
+    tab,
+    search,
+    assertionGroups,
+    sort,
+    newlyFailing,
+    newlyWarning,
+    failingSince,
+    warningSince,
+  ]);
 
   const shown = assertions.slice(
     page * rowsPerPage,
@@ -560,18 +688,48 @@ const RvfDailyBuild = () => {
           </Typography>
           {/* One per source this deployment offers. Absent entirely where there is only one,
               because a single choice is not a choice and the heading below already names it. */}
-          {(sources?.length ?? 0) > 1 &&
-            sources?.map(each => (
-              <Button
-                key={each}
-                size="small"
-                variant={each === source ? 'contained' : 'outlined'}
-                onClick={() => chooseSource(each)}
-                sx={{ borderRadius: 5 }}
-              >
-                {SOURCES[each].label}
-              </Button>
-            ))}
+          {/* Joined, with each newest run's count on it, so which source needs looking at shows
+              without opening each in turn. */}
+          {(sources?.length ?? 0) > 1 && (
+            <ButtonGroup variant="outlined">
+              {sources?.map(each => {
+                const badge = sourceBadge(latestRuns[each]);
+                return (
+                  <Button
+                    key={each}
+                    variant={each === source ? 'contained' : 'outlined'}
+                    onClick={() => chooseSource(each)}
+                    sx={{ textTransform: 'none', fontWeight: 600, px: 2 }}
+                  >
+                    {SOURCES[each].label}
+                    {badge && (
+                      <Tooltip title={badge.title}>
+                        <Box
+                          component="span"
+                          sx={{
+                            ml: 1,
+                            minWidth: 20,
+                            height: 20,
+                            px: 0.75,
+                            borderRadius: 10,
+                            display: 'inline-flex',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            fontSize: '0.7rem',
+                            fontWeight: 700,
+                            color: 'common.white',
+                            bgcolor: badge.color,
+                          }}
+                        >
+                          {badge.count}
+                        </Box>
+                      </Tooltip>
+                    )}
+                  </Button>
+                );
+              })}
+            </ButtonGroup>
+          )}
           <Box sx={{ flexGrow: 1 }} />
           {selected?.storageLocation && (
             <Tooltip
@@ -661,6 +819,11 @@ const RvfDailyBuild = () => {
               <Box sx={{ textAlign: 'right' }}>
                 <Typography variant="body2" color="text.secondary">
                   Ran {runLabel(selected.endTime)}
+                  {/* How long it took comes from the report, so it waits with the rest of the
+                      build rather than appearing on its own a moment later. */}
+                  {!buildLoading &&
+                    report?.timeTakenSeconds !== undefined &&
+                    ` · ${durationLabel(report.timeTakenSeconds)}`}
                 </Typography>
                 <Typography
                   variant="caption"
@@ -697,104 +860,120 @@ const RvfDailyBuild = () => {
             ))}
           </Stack>
 
-          <Grid container spacing={2}>
-            <Grid item xs={6} md={3}>
-              <SummaryCard label="Status">
-                <Stack direction="row" spacing={0.5} alignItems="center">
-                  {/* No report is not a pass. Showing green because nothing loaded is the worst
+          {buildLoading ? (
+            <Grid container spacing={2}>
+              {['Status', 'Errors', 'Warnings', 'Passed'].map(label => (
+                <Grid item xs={6} md={3} key={label}>
+                  <SummaryCard label={label}>
+                    <Skeleton
+                      variant="text"
+                      width="60%"
+                      sx={{ fontSize: '2rem' }}
+                    />
+                  </SummaryCard>
+                </Grid>
+              ))}
+            </Grid>
+          ) : (
+            <Grid container spacing={2}>
+              <Grid item xs={6} md={3}>
+                <SummaryCard label="Status">
+                  <Stack direction="row" spacing={0.5} alignItems="center">
+                    {/* No report is not a pass. Showing green because nothing loaded is the worst
                       thing this card can do - it says the build is fine on no evidence at all. */}
-                  {!report ? (
-                    <Typography variant="h4" color="text.secondary">
-                      {reportLoading ? 'Loading…' : 'Unavailable'}
+                    {!report ? (
+                      <Typography variant="h4" color="text.secondary">
+                        {reportLoading ? 'Loading…' : 'Unavailable'}
+                      </Typography>
+                    ) : report.counts.failures > 0 ? (
+                      <>
+                        <CancelOutlined color="error" fontSize="small" />
+                        <Typography variant="h4" color="error.main">
+                          Failed
+                        </Typography>
+                      </>
+                    ) : (
+                      <>
+                        <CheckCircleOutlined color="success" fontSize="small" />
+                        <Typography variant="h4" color="success.main">
+                          Passed
+                        </Typography>
+                      </>
+                    )}
+                  </Stack>
+                </SummaryCard>
+              </Grid>
+              <Grid item xs={6} md={3}>
+                <SummaryCard
+                  label="Errors"
+                  onClick={() => showFindings('errors')}
+                >
+                  <Stack direction="row" spacing={1} alignItems="baseline">
+                    <Typography variant="h3" color="error.main">
+                      {report?.counts.failures ?? '—'}
                     </Typography>
-                  ) : report.counts.failures > 0 ? (
-                    <>
-                      <CancelOutlined color="error" fontSize="small" />
-                      <Typography variant="h4" color="error.main">
-                        Failed
-                      </Typography>
-                    </>
-                  ) : (
-                    <>
-                      <CheckCircleOutlined color="success" fontSize="small" />
-                      <Typography variant="h4" color="success.main">
-                        Passed
-                      </Typography>
-                    </>
-                  )}
-                </Stack>
-              </SummaryCard>
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <SummaryCard
-                label="Errors"
-                onClick={() => showFindings('errors')}
-              >
-                <Stack direction="row" spacing={1} alignItems="baseline">
-                  <Typography variant="h3" color="error.main">
-                    {report?.counts.failures ?? '—'}
-                  </Typography>
-                  {/* A total that has not moved can still hide a failure fixed and another
+                    {/* A total that has not moved can still hide a failure fixed and another
                       appearing, which is the thing worth knowing. */}
-                  {newlyFailing.size > 0 && (
-                    <Chip
-                      size="small"
-                      color="error"
-                      label={`${newlyFailing.size} new`}
-                      clickable
-                      onClick={event => {
-                        // Not the card's jump to the table: the table holds every failure, and
-                        // what is wanted here is the few that were not there last night.
-                        event.stopPropagation();
-                        setChangeOpen('new');
-                      }}
-                      sx={{ height: 20 }}
-                    />
-                  )}
-                  {fixed !== undefined && fixed.length > 0 && (
-                    <Chip
-                      size="small"
-                      color="success"
-                      variant="outlined"
-                      label={`${fixed.length} fixed`}
-                      clickable
-                      onClick={event => {
-                        // Not the card's jump to the errors table: these assertions are not in
-                        // it, which is the whole point of their being fixed.
-                        event.stopPropagation();
-                        setChangeOpen('fixed');
-                      }}
-                      sx={{ height: 20 }}
-                    />
-                  )}
-                </Stack>
-                {report && <Change change={diff.failuresChange} />}
-              </SummaryCard>
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <SummaryCard
-                label="Warnings"
-                onClick={() => showFindings('warnings')}
-              >
-                <Typography variant="h3" color="warning.main">
-                  {report?.counts.warnings ?? '—'}
-                </Typography>
-                {report && <Change change={diff.warningsChange} />}
-              </SummaryCard>
-            </Grid>
-            <Grid item xs={6} md={3}>
-              <SummaryCard label="Passed">
-                <Stack direction="row" spacing={0.5} alignItems="baseline">
-                  <Typography variant="h3" color="success.main">
-                    {report ? passed.toLocaleString() : '—'}
+                    {newlyFailing.size > 0 && (
+                      <Chip
+                        size="small"
+                        color="error"
+                        label={`${newlyFailing.size} new`}
+                        clickable
+                        onClick={event => {
+                          // Not the card's jump to the table: the table holds every failure, and
+                          // what is wanted here is the few that were not there last night.
+                          event.stopPropagation();
+                          setChangeOpen('new');
+                        }}
+                        sx={{ height: 20 }}
+                      />
+                    )}
+                    {fixed !== undefined && fixed.length > 0 && (
+                      <Chip
+                        size="small"
+                        color="success"
+                        variant="outlined"
+                        label={`${fixed.length} fixed`}
+                        clickable
+                        onClick={event => {
+                          // Not the card's jump to the errors table: these assertions are not in
+                          // it, which is the whole point of their being fixed.
+                          event.stopPropagation();
+                          setChangeOpen('fixed');
+                        }}
+                        sx={{ height: 20 }}
+                      />
+                    )}
+                  </Stack>
+                  {report && <Change change={diff.failuresChange} />}
+                </SummaryCard>
+              </Grid>
+              <Grid item xs={6} md={3}>
+                <SummaryCard
+                  label="Warnings"
+                  onClick={() => showFindings('warnings')}
+                >
+                  <Typography variant="h3" color="warning.main">
+                    {report?.counts.warnings ?? '—'}
                   </Typography>
-                  <Typography variant="body2" color="text.secondary">
-                    / {report?.counts.testsRun.toLocaleString() ?? '—'}
-                  </Typography>
-                </Stack>
-              </SummaryCard>
+                  {report && <Change change={diff.warningsChange} />}
+                </SummaryCard>
+              </Grid>
+              <Grid item xs={6} md={3}>
+                <SummaryCard label="Passed">
+                  <Stack direction="row" spacing={0.5} alignItems="baseline">
+                    <Typography variant="h3" color="success.main">
+                      {report ? passed.toLocaleString() : '—'}
+                    </Typography>
+                    <Typography variant="body2" color="text.secondary">
+                      / {report?.counts.testsRun.toLocaleString() ?? '—'}
+                    </Typography>
+                  </Stack>
+                </SummaryCard>
+              </Grid>
             </Grid>
-          </Grid>
+          )}
         </MainCard>
 
         <Box ref={findingsRef} sx={{ scrollMarginTop: 16 }}>
@@ -820,7 +999,9 @@ const RvfDailyBuild = () => {
                       <Chip
                         size="small"
                         color="error"
-                        label={report?.failures.length ?? 0}
+                        label={
+                          buildLoading ? '…' : (report?.failures.length ?? 0)
+                        }
                         sx={{ height: 20, minWidth: 24 }}
                       />
                     </Stack>
@@ -834,7 +1015,9 @@ const RvfDailyBuild = () => {
                       <Chip
                         size="small"
                         color="warning"
-                        label={report?.warnings.length ?? 0}
+                        label={
+                          buildLoading ? '…' : (report?.warnings.length ?? 0)
+                        }
                         sx={{ height: 20, minWidth: 24 }}
                       />
                     </Stack>
@@ -861,14 +1044,15 @@ const RvfDailyBuild = () => {
             </Stack>
             <Divider />
 
-            {reportLoading && <LinearProgress />}
+            {buildLoading && <LinearProgress />}
 
             <Box sx={{ overflowX: 'auto' }}>
               <Box
                 sx={{
                   display: 'grid',
-                  gridTemplateColumns: '90px 1fr 280px 130px 40px',
+                  gridTemplateColumns: FINDINGS_COLUMNS,
                   alignItems: 'center',
+                  gap: 1,
                   px: 2,
                   py: 1.5,
                   bgcolor: 'grey.50',
@@ -879,6 +1063,10 @@ const RvfDailyBuild = () => {
                   [
                     ['type', 'Type'],
                     ['assertion', 'Assertion'],
+                    [
+                      'since',
+                      tab === 'warnings' ? 'Warning since' : 'Failing since',
+                    ],
                     ['groups', 'Groups'],
                     ['failures', 'Failures'],
                   ] as [SortKey, string][]
@@ -887,8 +1075,10 @@ const RvfDailyBuild = () => {
                     key={key}
                     title={
                       sort?.by === key && sort.dir === 'desc'
-                        ? 'Click to go back to newest failures first'
-                        : `Sort by ${label.toLowerCase()}`
+                        ? 'Click to go back to newest first'
+                        : key === 'since'
+                          ? 'Sort with the most recent first'
+                          : `Sort by ${label.toLowerCase()}`
                     }
                   >
                     <TableSortLabel
@@ -903,7 +1093,7 @@ const RvfDailyBuild = () => {
                 <span />
               </Box>
 
-              {!reportLoading && shown.length === 0 && (
+              {!buildLoading && shown.length === 0 && (
                 <Box sx={{ p: 3 }}>
                   <Typography variant="body2" color="text.secondary">
                     {!report
@@ -915,119 +1105,101 @@ const RvfDailyBuild = () => {
                 </Box>
               )}
 
-              {shown.map((assertion, index) => (
-                <Box key={assertion.uuid ?? index}>
-                  <Divider />
-                  <Box
-                    onClick={() => openFinding(assertion)}
-                    sx={{
-                      display: 'grid',
-                      gridTemplateColumns: '90px 1fr 280px 130px 40px',
-                      alignItems: 'center',
-                      gap: 1,
-                      px: 2,
-                      py: 1.5,
-                      cursor: 'pointer',
-                      '&:hover': { bgcolor: 'grey.50' },
-                    }}
-                  >
-                    <Chip
-                      size="small"
-                      label={assertion.type ?? '—'}
-                      sx={{ justifySelf: 'start' }}
-                    />
-                    <Stack
-                      direction="row"
-                      spacing={1}
-                      alignItems="baseline"
-                      sx={{ minWidth: 0 }}
+              {buildLoading && <FindingsSkeleton />}
+              {!buildLoading &&
+                shown.map((assertion, index) => (
+                  <Box key={assertion.uuid ?? index}>
+                    <Divider />
+                    <Box
+                      onClick={() => openFinding(assertion)}
+                      sx={{
+                        display: 'grid',
+                        gridTemplateColumns: FINDINGS_COLUMNS,
+                        alignItems: 'center',
+                        gap: 1,
+                        px: 2,
+                        py: 1.5,
+                        cursor: 'pointer',
+                        '&:hover': { bgcolor: 'grey.50' },
+                      }}
                     >
-                      <Typography variant="body2" sx={{ flexGrow: 1 }}>
+                      <Chip
+                        size="small"
+                        label={assertion.type ?? '—'}
+                        sx={{ justifySelf: 'start' }}
+                      />
+                      {/* Wraps rather than running on: the long Drools and SQL assertion texts are
+                        the ones most worth reading in full. */}
+                      <Typography variant="body2" sx={{ minWidth: 0, pr: 2 }}>
                         {assertion.text ?? 'Untitled assertion'}
                       </Typography>
-                      {assertion.uuid && newlyFailing.has(assertion.uuid) && (
-                        <Chip
-                          size="small"
-                          color="error"
-                          label="New"
-                          sx={{ height: 20, flexShrink: 0 }}
-                        />
-                      )}
-                      {(() => {
-                        // Only on the Errors tab: the history is of failures, and a warning's
-                        // UUID would find nothing in it.
-                        if (tab !== 'errors' || !assertion.uuid) return null;
-                        const streak = failingSince?.[assertion.uuid];
-                        const label = failingSinceLabel(streak);
-                        if (!streak || !label) return null;
-                        return (
-                          <Tooltip
-                            title={`First failed in build ${streak.sinceRunId.slice(-5)}${streak.atLeast ? ', or earlier: the count stops at the oldest build read' : ''}`}
-                          >
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              color="error"
-                              label={label}
-                              sx={{ height: 20, flexShrink: 0 }}
+                      <Box>
+                        {/* Each tab against its own history: a warning's UUID would find nothing in
+                          the failures', and the reverse. Rows are only drawn once the whole build
+                          is in, so there is no loading state to show here. */}
+                        {assertion.uuid &&
+                          (tab === 'errors' ? (
+                            <RvfFailingSinceCell
+                              kind="errors"
+                              isNew={newlyFailing.has(assertion.uuid)}
+                              streak={failingSince?.[assertion.uuid]}
                             />
-                          </Tooltip>
-                        );
-                      })()}
-                    </Stack>
-                    <Stack
-                      direction="row"
-                      spacing={0.5}
-                      flexWrap="wrap"
-                      useFlexGap
-                    >
-                      {(() => {
-                        const groups = groupsForAssertion(
-                          assertionGroups,
-                          assertion.uuid,
-                          report?.groups ?? [],
-                        );
-                        // An assertion the corpus does not place in any group the run used is
-                        // labelled as such rather than showing one chip fewer than its neighbours.
-                        // Sorted so the same group lands in the same place on every row, which is
-                        // what makes a column of them scannable.
-                        return groups.length > 0
-                          ? [...groups].sort((a, b) => a.localeCompare(b))
-                          : ['Unlabelled'];
-                      })().map(group => (
-                        <Chip
-                          key={group}
-                          size="small"
-                          variant="outlined"
-                          label={group}
-                          sx={{ height: 22, fontSize: '0.7rem' }}
-                        />
-                      ))}
-                    </Stack>
-                    <Chip
-                      size="small"
-                      color={
-                        assertion.neverCompleted
-                          ? 'default'
-                          : tab === 'errors'
-                            ? 'error'
-                            : 'warning'
-                      }
-                      label={
-                        assertion.neverCompleted
-                          ? 'did not complete'
-                          : `${assertion.failureCount} ${
-                              assertion.failureCount === 1
-                                ? 'instance'
-                                : 'instances'
-                            }`
-                      }
-                      sx={{ justifySelf: 'start' }}
-                    />
-                    <ChevronRight fontSize="small" color="action" />
+                          ) : (
+                            <RvfFailingSinceCell
+                              kind="warnings"
+                              isNew={newlyWarning.has(assertion.uuid)}
+                              streak={warningSince?.[assertion.uuid]}
+                            />
+                          ))}
+                      </Box>
+                      <Stack spacing={0.5} alignItems="flex-start">
+                        {(() => {
+                          const groups = groupsForAssertion(
+                            assertionGroups,
+                            assertion.uuid,
+                            report?.groups ?? [],
+                          );
+                          // An assertion the corpus does not place in any group the run used is
+                          // labelled as such rather than showing one chip fewer than its neighbours.
+                          // Sorted so the same group lands in the same place on every row, which is
+                          // what makes a column of them scannable.
+                          return groups.length > 0
+                            ? [...groups].sort((a, b) => a.localeCompare(b))
+                            : ['Unlabelled'];
+                        })().map(group => (
+                          <Chip
+                            key={group}
+                            size="small"
+                            variant="outlined"
+                            label={group}
+                            sx={{ height: 22, fontSize: '0.7rem' }}
+                          />
+                        ))}
+                      </Stack>
+                      <Chip
+                        size="small"
+                        color={
+                          assertion.neverCompleted
+                            ? 'default'
+                            : tab === 'errors'
+                              ? 'error'
+                              : 'warning'
+                        }
+                        label={
+                          assertion.neverCompleted
+                            ? 'did not complete'
+                            : `${assertion.failureCount} ${
+                                assertion.failureCount === 1
+                                  ? 'instance'
+                                  : 'instances'
+                              }`
+                        }
+                        sx={{ justifySelf: 'start' }}
+                      />
+                      <ChevronRight fontSize="small" color="action" />
+                    </Box>
                   </Box>
-                </Box>
-              ))}
+                ))}
             </Box>
 
             {assertions.length > 0 && (

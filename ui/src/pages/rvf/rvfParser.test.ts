@@ -21,8 +21,10 @@ import {
   conceptIdOf,
   failingSinceLabel,
   groupsForAssertion,
+  historySlots,
   parseRvfFailures,
   parseRvfReport,
+  sinceRank,
   sortFindings,
 } from './rvfParser';
 
@@ -517,44 +519,147 @@ describe('failingSinceLabel', () => {
   // 02:00 UTC is midday in Brisbane, so the calendar day is the same wherever the test runs.
   const since = '2026-11-20T02:00:00Z';
 
+  const streak = (runs: number, atLeast: boolean, sinceDate?: string) => ({
+    sinceRunId: '102',
+    sinceDate,
+    runs,
+    atLeast,
+    history: [],
+  });
+
   it('gives the run count and the day the streak began', () => {
-    expect(
-      failingSinceLabel({
-        sinceRunId: '102',
-        sinceDate: since,
-        runs: 3,
-        atLeast: false,
-      }),
-    ).toBe('Failing 3 runs · since 20/11/2026');
+    expect(failingSinceLabel(streak(3, false, since))).toBe(
+      '3 runs · since 20 Nov',
+    );
   });
 
   it('says nothing for a failure that is new in this run', () => {
-    // The New tag already says it; a second chip saying "1 run" would repeat it.
-    expect(
-      failingSinceLabel({
-        sinceRunId: '104',
-        sinceDate: since,
-        runs: 1,
-        atLeast: false,
-      }),
-    ).toBeUndefined();
+    // It is marked NEW instead; "1 run" beside that would repeat it.
+    expect(failingSinceLabel(streak(1, false, since))).toBeUndefined();
     expect(failingSinceLabel(undefined)).toBeUndefined();
   });
 
   it('marks both halves as bounds when the streak ran past what was read', () => {
-    expect(
-      failingSinceLabel({
-        sinceRunId: '95',
-        sinceDate: since,
-        runs: 10,
-        atLeast: true,
-      }),
-    ).toBe('Failing 10+ runs · since 20/11/2026 or earlier');
+    expect(failingSinceLabel(streak(10, true, since))).toBe(
+      '10+ runs · since ≤ 20 Nov',
+    );
   });
 
   it('falls back to the count alone when the run has no finish time', () => {
+    expect(failingSinceLabel(streak(4, false))).toBe('4 runs');
+  });
+});
+
+describe('historySlots', () => {
+  it('puts the oldest run first and the newest in the last box', () => {
+    // Newest first from the server: failed now, failed, passed.
+    expect(historySlots([true, true, false], 3)).toEqual([false, true, true]);
+  });
+
+  it('pads at the start when fewer runs were read than there are boxes', () => {
+    // So the newest box lines up from row to row.
+    expect(historySlots([true, null], 4)).toEqual([
+      undefined,
+      undefined,
+      null,
+      true,
+    ]);
+  });
+
+  it('keeps only as many runs as there are boxes, newest ones', () => {
+    expect(historySlots([true, false, true], 2)).toEqual([false, true]);
+  });
+});
+
+describe('sorting by how long a finding has stood', () => {
+  const streak = (runs: number, atLeast = false) => ({
+    sinceRunId: '1',
+    runs,
+    atLeast,
+    history: [],
+  });
+  const finding = (uuid: string, failureCount = 1) => ({
+    uuid,
+    failureCount,
+  });
+  const rank: Record<string, number | undefined> = {
+    fresh: sinceRank(true, undefined),
+    three: sinceRank(false, streak(3)),
+    ten: sinceRank(false, streak(10)),
+    tenPlus: sinceRank(false, streak(10, true)),
+    unknown: sinceRank(false, undefined),
+  };
+  const sinceOf = (f: { uuid?: string }) => rank[f.uuid ?? ''];
+  const noGroups = () => [];
+  const findings = ['tenPlus', 'unknown', 'three', 'fresh', 'ten'].map(uuid =>
+    finding(uuid),
+  );
+
+  it('puts the most recent first when ascending: NEW, then the shortest streaks', () => {
     expect(
-      failingSinceLabel({ sinceRunId: '102', runs: 4, atLeast: false }),
-    ).toBe('Failing 4 runs');
+      sortFindings(
+        findings,
+        { by: 'since', dir: 'asc' },
+        new Set(),
+        noGroups,
+        sinceOf,
+      ).map(f => f.uuid),
+    ).toEqual(['fresh', 'three', 'ten', 'tenPlus', 'unknown']);
+  });
+
+  it('puts the longest standing first when descending, unknowns still last', () => {
+    expect(
+      sortFindings(
+        findings,
+        { by: 'since', dir: 'desc' },
+        new Set(),
+        noGroups,
+        sinceOf,
+      ).map(f => f.uuid),
+    ).toEqual(['tenPlus', 'ten', 'three', 'fresh', 'unknown']);
+  });
+
+  it('breaks a tie on the larger failure count', () => {
+    expect(
+      sortFindings(
+        [finding('three', 2), { uuid: 'three', failureCount: 9 }],
+        { by: 'since', dir: 'asc' },
+        new Set(),
+        noGroups,
+        sinceOf,
+      ).map(f => f.failureCount),
+    ).toEqual([9, 2]);
+  });
+});
+
+describe('the default order with a history', () => {
+  const streak = (runs: number) => ({
+    sinceRunId: '1',
+    runs,
+    atLeast: false,
+    history: [],
+  });
+  const rank: Record<string, number | undefined> = {
+    fresh: sinceRank(true, undefined),
+    two: sinceRank(false, streak(2)),
+    five: sinceRank(false, streak(5)),
+  };
+
+  it('puts new first, then what started failing most recently, whatever the counts', () => {
+    // Failure counts would put five first; the order is about how recent, not how many.
+    const findings = [
+      { uuid: 'five', failureCount: 500 },
+      { uuid: 'two', failureCount: 3 },
+      { uuid: 'fresh', failureCount: 1 },
+    ];
+    expect(
+      sortFindings(
+        findings,
+        undefined,
+        new Set(['fresh']),
+        () => [],
+        f => rank[f.uuid ?? ''],
+      ).map(f => f.uuid),
+    ).toEqual(['fresh', 'two', 'five']);
   });
 });

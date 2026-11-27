@@ -16,6 +16,9 @@
 package au.gov.digitalhealth.lingo.service;
 
 import jakarta.annotation.Nullable;
+import java.util.ArrayList;
+import java.util.Collections;
+import java.util.List;
 import lombok.NonNull;
 
 /**
@@ -30,13 +33,23 @@ import lombok.NonNull;
  * @param runs how many consecutive completed runs it has failed in, the asked-about run included
  * @param atLeast the streak reached the oldest run looked at, or a run that could not be read, so
  *     it began no later than {@code sinceDate} and {@code runs} is a lower bound
+ * @param history every run looked at, newest first and this one included: true where it failed,
+ *     false where it passed, null where the report could not be read. It runs past the streak, so
+ *     an assertion that failed, passed for a night and failed again shows as exactly that - the
+ *     page draws it as one box per run, and a box saying "passed" must mean it did
  */
 public record RvfFailingSince(
-    @NonNull String sinceRunId, @Nullable String sinceDate, int runs, boolean atLeast) {
+    @NonNull String sinceRunId,
+    @Nullable String sinceDate,
+    int runs,
+    boolean atLeast,
+    @NonNull List<Boolean> history) {
 
   public RvfFailingSince {
     if (runs < 1) {
       throw new IllegalArgumentException("A failing assertion has failed in at least one run");
     }
+    // Not List.copyOf, which refuses the nulls that stand for an unreadable run.
+    history = Collections.unmodifiableList(new ArrayList<>(history));
   }
 }

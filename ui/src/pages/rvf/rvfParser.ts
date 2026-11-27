@@ -22,7 +22,6 @@ import {
   RvfInstance,
   RvfReport,
 } from '../../types/rvf';
-import { DATE_FORMAT } from '../../utils/helpers/dateUtils';
 
 /**
  * Reads RVF's own report format.
@@ -241,21 +240,40 @@ export const compareFailures = <T extends { uuid?: string }>(
 };
 
 /**
- * "Failing 3 runs · since 20/11/2026" for an assertion that has failed before this run.
+ * "3 runs · since 25 Nov" under the history strip, for an assertion that has failed before this
+ * run.
  *
- * Nothing for one that failed only in this run: the New tag already says that, and "failing 1
- * run" beside it would say it twice. Where the streak ran past what the server looked at, both
- * halves are bounds - "10+ runs", "since 18/11/2026 or earlier" - rather than a start date that
- * is only where the counting stopped.
+ * Nothing for one that failed only in this run: it is marked NEW instead, and "1 run" beside that
+ * would say it twice. Where the streak ran past what the server looked at, both halves are bounds
+ * - "10+ runs · since ≤ 10 Nov" - rather than a start date that is only where the counting stopped.
  */
 export const failingSinceLabel = (
   since?: RvfFailingSince,
 ): string | undefined => {
   if (!since || since.runs < 2) return undefined;
   const runs = `${since.runs}${since.atLeast ? '+' : ''} runs`;
-  if (!since.sinceDate) return `Failing ${runs}`;
-  const date = dayjs(since.sinceDate).format(DATE_FORMAT);
-  return `Failing ${runs} · since ${date}${since.atLeast ? ' or earlier' : ''}`;
+  if (!since.sinceDate) return runs;
+  const date = dayjs(since.sinceDate).format('D MMM');
+  return `${runs} · since ${since.atLeast ? '≤ ' : ''}${date}`;
+};
+
+/**
+ * One box per run for the history strip, oldest on the left so the newest sits at the end the
+ * eye finishes on.
+ *
+ * True failed, false passed, null could not be read, undefined no run there: padded at the start
+ * when fewer runs were looked at than there are boxes, so the newest always lands in the last box
+ * and strips line up row to row.
+ */
+export const historySlots = (
+  history: (boolean | null)[],
+  slots = 10,
+): (boolean | null | undefined)[] => {
+  const oldestFirst = history.slice(0, slots).reverse();
+  const padding: undefined[] = new Array<undefined>(
+    Math.max(0, slots - oldestFirst.length),
+  ).fill(undefined);
+  return [...padding, ...oldestFirst];
 };
 
 /** One concept per line, name then identifier - what goes into a ticket without further tidying. */
@@ -271,14 +289,30 @@ export const affectedConceptsText = (
     .join('\n');
 
 /** The sortable columns. Newness is the default order rather than a column, so it is not one. */
-export type SortKey = 'type' | 'assertion' | 'groups' | 'failures';
+export type SortKey = 'type' | 'assertion' | 'since' | 'groups' | 'failures';
+
+/**
+ * How long a finding has been standing, as a number to sort on: the consecutive runs it has
+ * failed (or warned) in, NEW being 1. A streak that ran past what the server read sorts just after
+ * the same count read in full, since "10+" is at least as old as 10. Undefined where nothing is
+ * known, which sorts last either way.
+ */
+export const sinceRank = (
+  isNew: boolean,
+  streak?: RvfFailingSince,
+): number | undefined => {
+  if (isNew) return 1;
+  if (!streak) return undefined;
+  return streak.runs + (streak.atLeast ? 0.5 : 0);
+};
 
 /**
  * Orders the findings table.
  *
  * <p>With no column chosen, what appeared overnight comes first: that is what a reader acts on,
- * and a list ordered the way the report happened to arrive buries it. Within each half the larger
- * failure counts lead, because that is the next question asked.
+ * and a list ordered the way the report happened to arrive buries it. After it come the findings
+ * that started most recently, which is clicking the since column once. The same on both tabs, each
+ * against its own new set and history. Without a history the larger failure counts lead.
  *
  * <p>Always returns a new array. The findings belong to the report held in the query cache, and
  * sorting in place would reorder what every other reader of that report sees.
@@ -295,15 +329,34 @@ export const sortFindings = <
   sort: { by: SortKey; dir: 'asc' | 'desc' } | undefined,
   newlyFailing: Set<string>,
   groupsOf: (finding: T) => string[],
+  /** For the since column - see sinceRank. Absent, that column sorts nothing. */
+  sinceOf: (finding: T) => number | undefined = () => undefined,
 ): T[] => {
   const sorted = [...findings];
 
+  // Most recent first - NEW, then the shortest streaks, that is the failures that started most
+  // recently - which is the question the since column answers. Unknowns stay at the bottom
+  // whichever way it is turned, and a tie goes to the larger failure count.
+  const bySince = (a: T, b: T, direction: number) => {
+    const aRank = sinceOf(a);
+    const bRank = sinceOf(b);
+    if (aRank === undefined || bRank === undefined) {
+      if (aRank === bRank) return b.failureCount - a.failureCount;
+      return aRank === undefined ? 1 : -1;
+    }
+    if (aRank !== bRank) return (aRank - bRank) * direction;
+    return b.failureCount - a.failureCount;
+  };
+
   if (!sort) {
+    // What appeared overnight first, then what started failing most recently: the newer a failure,
+    // the more likely the change behind it is still fresh in someone's mind. Where the history
+    // could not be had, the larger failure counts lead instead, as before there was one.
     return sorted.sort((a, b) => {
       const aNew = a.uuid !== undefined && newlyFailing.has(a.uuid);
       const bNew = b.uuid !== undefined && newlyFailing.has(b.uuid);
       if (aNew !== bNew) return aNew ? -1 : 1;
-      return b.failureCount - a.failureCount;
+      return bySince(a, b, 1);
     });
   }
 
@@ -311,6 +364,9 @@ export const sortFindings = <
   return sorted.sort((a, b) => {
     if (sort.by === 'failures') {
       return (a.failureCount - b.failureCount) * direction;
+    }
+    if (sort.by === 'since') {
+      return bySince(a, b, direction);
     }
     const text = (x: T) =>
       sort.by === 'type'

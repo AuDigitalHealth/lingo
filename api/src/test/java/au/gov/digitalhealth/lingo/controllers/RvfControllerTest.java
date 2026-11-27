@@ -16,6 +16,7 @@
 package au.gov.digitalhealth.lingo.controllers;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
@@ -245,9 +246,25 @@ class RvfControllerTest {
   }
 
   @Test
+  void theRunListStartsReadingTheFailingSinceHistory() throws Exception {
+    List<RvfRun> runs = List.of(run());
+    when(client.listRuns(10, RvfSource.PRODUCTION_BUILD)).thenReturn(runs);
+
+    mockMvc
+        .perform(get("/api/rvf/runs").param("limit", "10").param("source", "PRODUCTION_BUILD"))
+        .andExpect(status().isOk());
+
+    verify(client).warmFailingSince(runs, RvfSource.PRODUCTION_BUILD);
+  }
+
+  @Test
   void failingSinceIsKeyedByAssertionAndDefaultsToTenRuns() throws Exception {
-    when(client.failingSince("104", 10, RvfSource.PRODUCTION_BUILD))
-        .thenReturn(Map.of("a", new RvfFailingSince("102", "2026-11-21T10:00:00Z", 3, false)));
+    when(client.failingSince("104", 10, RvfSource.PRODUCTION_BUILD, false))
+        .thenReturn(
+            Map.of(
+                "a",
+                new RvfFailingSince(
+                    "102", "2026-11-21T10:00:00Z", 3, false, List.of(true, true, true))));
 
     mockMvc
         .perform(get("/api/rvf/runs/104/failing-since").param("source", "PRODUCTION_BUILD"))
@@ -255,5 +272,19 @@ class RvfControllerTest {
         .andExpect(jsonPath("$.a.sinceRunId").value("102"))
         .andExpect(jsonPath("$.a.runs").value(3))
         .andExpect(jsonPath("$.a.atLeast").value(false));
+  }
+
+  @Test
+  void theWarningsTabAsksForTheWarningsHistory() throws Exception {
+    when(client.failingSince(any(), anyInt(), any(), anyBoolean())).thenReturn(Map.of());
+
+    mockMvc
+        .perform(
+            get("/api/rvf/runs/104/failing-since")
+                .param("source", "DAILY_BUILD")
+                .param("kind", "warnings"))
+        .andExpect(status().isOk());
+
+    verify(client).failingSince("104", 10, RvfSource.DAILY_BUILD, true);
   }
 }

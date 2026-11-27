@@ -24,11 +24,15 @@ import au.gov.digitalhealth.lingo.util.CacheConstants;
 import com.fasterxml.jackson.core.JsonProcessingException;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.github.benmanes.caffeine.cache.Cache;
+import com.github.benmanes.caffeine.cache.Caffeine;
+import com.github.benmanes.caffeine.cache.Expiry;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.ArrayList;
 import java.util.Collections;
 import java.util.Comparator;
 import java.util.HashMap;
@@ -38,6 +42,11 @@ import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.ConcurrentHashMap;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 import java.util.stream.Stream;
@@ -48,6 +57,8 @@ import org.springframework.cache.annotation.Cacheable;
 import org.springframework.core.ParameterizedTypeReference;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.security.core.context.SecurityContext;
+import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Service;
 import org.springframework.util.LinkedMultiValueMap;
 import org.springframework.util.MultiValueMap;
@@ -91,14 +102,69 @@ public class RvfBuildStatusClient {
   /** How many runs' failing assertions are remembered: a few weeks of nightly and release runs. */
   private static final int FAILING_BY_RUN_ENTRIES = 200;
 
+  /** Reports read at once, across the whole client. */
+  private static final int PARALLEL_REPORT_READS = 4;
+
+  /**
+   * Newest runs {@link #warmFailingSince} reads ahead - the strip's ten, plus one so the oldest of
+   * them still has the run before it for its history.
+   */
+  private static final int WARM_RUNS = 11;
+
+  /**
+   * Runs {@link #failingAssertionsAsync} reads on; never closed, as the client lives for the app.
+   */
+  private final ExecutorService reportReader = Executors.newVirtualThreadPerTaskExecutor();
+
+  private final Semaphore reportReads = new Semaphore(PARALLEL_REPORT_READS);
+
+  private static final String RUN_LIST_KEY = "runs";
+
+  /**
+   * How long the run list and reports are kept. RVF builds once a day, so these are long: an hour
+   * for the run list, a day for a finished run's report, which never changes. A report fetched
+   * while its run is still going is kept only two minutes, because it does.
+   */
+  private static final Duration RUN_LIST_TTL = Duration.ofHours(1);
+
+  private static final Duration FINISHED_REPORT_TTL = Duration.ofHours(24);
+  private static final Duration RUNNING_REPORT_TTL = Duration.ofMinutes(2);
+
+  /**
+   * How much report text is kept, in characters - about a dozen typical reports, the strip's worth.
+   * Bounded by size rather than count because one report can run to a few megabytes.
+   */
+  private static final long REPORT_CACHE_CHARACTERS = 64L * 1024 * 1024;
+
+  /** The server's run list - see {@link #getRuns()}. */
+  private final Cache<String, List<Map<String, Object>>> runListCache =
+      Caffeine.newBuilder().expireAfterWrite(RUN_LIST_TTL).maximumSize(1).build();
+
+  /** Whole reports - see {@link #getReport}. */
+  private final Cache<String, CachedReport> reportCache =
+      Caffeine.newBuilder()
+          .expireAfter(
+              Expiry.<String, CachedReport>creating(
+                  (key, report) -> report.finished() ? FINISHED_REPORT_TTL : RUNNING_REPORT_TTL))
+          .maximumWeight(REPORT_CACHE_CHARACTERS)
+          .weigher((String key, CachedReport report) -> report.body().length())
+          .build();
+
+  /** A report as kept, with whether its run had finished, which decides how long it is kept. */
+  private record CachedReport(String body, boolean finished) {}
+
+  /** Reads under way, by the same key as {@link #failingByRun}, so none is started twice. */
+  private final Map<String, CompletableFuture<Optional<RunFindings>>> reading =
+      new ConcurrentHashMap<>();
+
   private static final ObjectMapper JSON = new ObjectMapper();
 
   /** The UUIDs each completed run failed, by source, run id and storage location. */
-  private final Map<String, Set<String>> failingByRun =
+  private final Map<String, RunFindings> failingByRun =
       Collections.synchronizedMap(
           new LinkedHashMap<>(64, 0.75f, true) {
             @Override
-            protected boolean removeEldestEntry(Map.Entry<String, Set<String>> eldest) {
+            protected boolean removeEldestEntry(Map.Entry<String, RunFindings> eldest) {
               return size() > FAILING_BY_RUN_ENTRIES;
             }
           });
@@ -548,7 +614,32 @@ public class RvfBuildStatusClient {
     if (!isConfigured()) {
       return null;
     }
-    return readRaw("/result/{runId}", runId, storageLocation, null, source);
+    // Kept, because the same report is asked for several times in a few seconds: the failing-since
+    // warm-up reads it, then the page asks for it as the build it is opening, and again as the
+    // previous build behind the next one. Caffeine's get also makes a request that arrives while
+    // the same report is being read wait for that read rather than start another. Keyed by server
+    // as well as run, since the two servers' run ids are separate numbering. A read that failed
+    // answers null, which is not kept, so the next asking tries again.
+    //
+    // How long is decided by whether the run had finished, as the run list says - a finished run's
+    // report never changes. A run the list does not show finished, SI's included, is kept briefly.
+    String key = (source.isSiServer() ? "si" : "ncts") + "|" + runId + "|" + storageLocation;
+    CachedReport report =
+        reportCache.get(
+            key,
+            k -> {
+              String body = readRaw("/result/{runId}", runId, storageLocation, null, source);
+              return body == null ? null : new CachedReport(body, isFinished(runId));
+            });
+    return report == null ? null : report.body();
+  }
+
+  /** Whether the run list, as last read, shows this run finished. Never asks RVF itself. */
+  private boolean isFinished(String runId) {
+    List<Map<String, Object>> runs = runListCache.getIfPresent(RUN_LIST_KEY);
+    return runs != null
+        && runs.stream()
+            .anyMatch(run -> runId.equals(string(run.get("runId"))) && hasCompleted(run));
   }
 
   /**
@@ -805,6 +896,16 @@ public class RvfBuildStatusClient {
    * <p>SI_VALIDATION has a single run and nothing to count back through, so it answers empty.
    */
   public Map<String, RvfFailingSince> failingSince(String runId, int depth, RvfSource source) {
+    return failingSince(runId, depth, source, false);
+  }
+
+  /**
+   * As {@link #failingSince(String, int, RvfSource)}, for the assertions a run failed or, with
+   * {@code warnings}, for the ones it warned on - "failing" then meaning still warning. Both come
+   * from the same cached read of each report, so asking for one after the other reads nothing more.
+   */
+  public Map<String, RvfFailingSince> failingSince(
+      String runId, int depth, RvfSource source, boolean warnings) {
     if (source.isSiServer() || !availableSources().contains(source)) {
       return Map.of();
     }
@@ -822,7 +923,27 @@ public class RvfBuildStatusClient {
     }
 
     RvfRun current = runs.get(index);
-    Optional<Set<String>> failingNow = failingAssertions(current, source);
+    List<RvfRun> earlier =
+        runs.subList(index + 1, runs.size()).stream()
+            .filter(RvfBuildStatusClient::isCompleted)
+            .limit(Math.max(0, Math.min(depth, MAX_FAILING_SINCE_RUNS) - 1L))
+            .toList();
+
+    // Every report read up front and side by side, this run's included, rather than one at a time
+    // as the walk reaches them. Each is a whole report, seconds apiece, and read in turn they kept
+    // the page waiting the sum of them. A failure standing for weeks - most of them - needs every
+    // one anyway, so reading a few the walk then stops short of costs little next to that.
+    List<RvfRun> toRead = new ArrayList<>(earlier.size() + 1);
+    toRead.add(current);
+    toRead.addAll(earlier);
+    Map<String, Optional<Set<String>>> failedIn = new HashMap<>();
+    readFailingAssertions(toRead, source)
+        .forEach(
+            (id, findings) ->
+                failedIn.put(
+                    id, findings.map(found -> warnings ? found.warned() : found.failed())));
+
+    Optional<Set<String>> failingNow = failedIn.getOrDefault(current.runId(), Optional.empty());
     if (failingNow.isEmpty()) {
       return Map.of();
     }
@@ -835,17 +956,12 @@ public class RvfBuildStatusClient {
       count.put(uuid, 1);
     }
 
-    List<RvfRun> earlier =
-        runs.subList(index + 1, runs.size()).stream()
-            .filter(RvfBuildStatusClient::isCompleted)
-            .limit(Math.max(0, Math.min(depth, MAX_FAILING_SINCE_RUNS) - 1L))
-            .toList();
-
     for (RvfRun older : earlier) {
       if (open.isEmpty()) {
         break;
       }
-      Optional<Set<String>> failedThen = failingAssertions(older, source);
+      // Absent only if the read threw outright; either way it could not be read.
+      Optional<Set<String>> failedThen = failedIn.getOrDefault(older.runId(), Optional.empty());
       if (failedThen.isEmpty()) {
         break;
       }
@@ -866,10 +982,15 @@ public class RvfBuildStatusClient {
     Map<String, RvfFailingSince> result = new HashMap<>();
     for (String uuid : failingNow.get()) {
       RvfRun first = since.get(uuid);
+      List<Boolean> history = new ArrayList<>(toRead.size());
+      for (RvfRun run : toRead) {
+        Optional<Set<String>> failed = failedIn.getOrDefault(run.runId(), Optional.empty());
+        history.add(failed.map(set -> set.contains(uuid)).orElse(null));
+      }
       result.put(
           uuid,
           new RvfFailingSince(
-              first.runId(), first.endTime(), count.get(uuid), open.contains(uuid)));
+              first.runId(), first.endTime(), count.get(uuid), open.contains(uuid), history));
     }
     return result;
   }
@@ -883,9 +1004,86 @@ public class RvfBuildStatusClient {
    *
    * <p>Only a completed run's answer is cached: one still running can gain failures.
    */
-  private Optional<Set<String>> failingAssertions(RvfRun run, RvfSource source) {
-    String key = source + "|" + run.runId() + "|" + run.storageLocation();
-    Set<String> cached = failingByRun.get(key);
+  /**
+   * Starts reading the failing assertions of the newest runs in a list, without waiting for them.
+   *
+   * <p>Called when the page asks for its run list, so the history {@link #failingSince} needs is
+   * usually read by the time a build is opened - the page waits for that history before drawing the
+   * build, and this is what keeps that wait short. Runs already cached or already being read cost
+   * nothing, so asking again as the list refreshes does not read anything twice.
+   */
+  public void warmFailingSince(List<RvfRun> runs, RvfSource source) {
+    if (source.isSiServer() || !availableSources().contains(source)) {
+      return;
+    }
+    SecurityContext context = SecurityContextHolder.getContext();
+    runs.stream()
+        .filter(RvfBuildStatusClient::isCompleted)
+        .limit(WARM_RUNS)
+        .forEach(run -> failingAssertionsAsync(run, source, context));
+  }
+
+  private Map<String, Optional<RunFindings>> readFailingAssertions(
+      List<RvfRun> runs, RvfSource source) {
+    SecurityContext context = SecurityContextHolder.getContext();
+    Map<String, CompletableFuture<Optional<RunFindings>>> pending = new HashMap<>();
+    for (RvfRun run : runs) {
+      pending.put(run.runId(), failingAssertionsAsync(run, source, context));
+    }
+    Map<String, Optional<RunFindings>> answers = new HashMap<>();
+    pending.forEach(
+        (runId, future) -> answers.put(runId, future.exceptionally(e -> Optional.empty()).join()));
+    return answers;
+  }
+
+  /**
+   * One run's failing assertions, read on a virtual thread - or the read already under way for it.
+   *
+   * <p>Virtual threads, so waiting on RVF holds no platform thread; one semaphore for the whole
+   * client keeps it to a few reports at once however many pages are open, so RVF never sees a
+   * burst. A run being read is shared through {@link #reading}, so a page asking while the warm-up
+   * is still on it waits for that read rather than starting a second.
+   *
+   * <p>Each task is handed the caller's security context and clears it after. Every RVF client -
+   * the NCTS one included, which also sends a bearer token - carries the IMS cookie filter, and
+   * that reads the signed-in user from SecurityContextHolder, a ThreadLocal. Without it every read
+   * on these threads failed on a null authentication. .block() runs the filter on the thread that
+   * calls it, so setting the context here is enough.
+   */
+  private CompletableFuture<Optional<RunFindings>> failingAssertionsAsync(
+      RvfRun run, RvfSource source, SecurityContext context) {
+    String key = failingKey(run, source);
+    RunFindings cached = failingByRun.get(key);
+    if (cached != null) {
+      return CompletableFuture.completedFuture(Optional.of(cached));
+    }
+    CompletableFuture<Optional<RunFindings>> future =
+        reading.computeIfAbsent(
+            key,
+            k ->
+                CompletableFuture.supplyAsync(
+                    () -> {
+                      reportReads.acquireUninterruptibly();
+                      SecurityContextHolder.setContext(context);
+                      try {
+                        return failingAssertions(run, source);
+                      } finally {
+                        SecurityContextHolder.clearContext();
+                        reportReads.release();
+                      }
+                    },
+                    reportReader));
+    future.whenComplete((answer, error) -> reading.remove(key, future));
+    return future;
+  }
+
+  private static String failingKey(RvfRun run, RvfSource source) {
+    return source + "|" + run.runId() + "|" + run.storageLocation();
+  }
+
+  private Optional<RunFindings> failingAssertions(RvfRun run, RvfSource source) {
+    String key = failingKey(run, source);
+    RunFindings cached = failingByRun.get(key);
     if (cached != null) {
       return Optional.of(cached);
     }
@@ -898,31 +1096,43 @@ public class RvfBuildStatusClient {
       return Optional.empty();
     }
 
-    JsonNode failed;
+    JsonNode testResult;
     try {
-      JsonNode testResult = JSON.readTree(raw).path("rvfValidationResult").path("TestResult");
+      testResult = JSON.readTree(raw).path("rvfValidationResult").path("TestResult");
       if (testResult.isMissingNode()) {
         return Optional.empty();
       }
-      failed = testResult.path("assertionsFailed");
     } catch (JsonProcessingException e) {
       log.warning("Could not read the report for run " + run.runId() + ": " + e.getMessage());
       return Optional.empty();
     }
 
-    Set<String> uuids = new HashSet<>();
-    for (JsonNode assertion : failed) {
-      String uuid = assertion.path("assertionUuid").asText("");
-      if (!uuid.isEmpty()) {
-        uuids.add(uuid);
-      }
-    }
-    Set<String> answer = Set.copyOf(uuids);
+    // Both from the one read: the warnings tab's history costs nothing beyond the errors tab's.
+    RunFindings answer =
+        new RunFindings(
+            uuidsOf(testResult.path("assertionsFailed")),
+            uuidsOf(testResult.path("assertionsWarning")));
     if (isCompleted(run)) {
       failingByRun.put(key, answer);
     }
     return Optional.of(answer);
   }
+
+  private static Set<String> uuidsOf(JsonNode assertions) {
+    Set<String> uuids = new HashSet<>();
+    for (JsonNode assertion : assertions) {
+      String uuid = assertion.path("assertionUuid").asText("");
+      if (!uuid.isEmpty()) {
+        uuids.add(uuid);
+      }
+    }
+    return Set.copyOf(uuids);
+  }
+
+  /**
+   * What one run's report said, as assertion UUIDs: the ones that failed and the ones that warned.
+   */
+  private record RunFindings(Set<String> failed, Set<String> warned) {}
 
   /**
    * The configured project's validation, shaped as a run so the page can show it.
@@ -1092,6 +1302,20 @@ public class RvfBuildStatusClient {
    * and simply cannot answer the question.
    */
   private Optional<List<Map<String, Object>>> getRuns() {
+    // One read serves every caller for a minute: the page's list, each source tab's count, and the
+    // run list failingSince walks all ask within moments of each other, and the list only changes
+    // when a build finishes. Only a list actually read is kept, so a failure is retried next time.
+    List<Map<String, Object>> cached = runListCache.getIfPresent(RUN_LIST_KEY);
+    if (cached != null) {
+      runListUnsupported = false;
+      return Optional.of(cached);
+    }
+    Optional<List<Map<String, Object>>> read = readRunList();
+    read.ifPresent(list -> runListCache.put(RUN_LIST_KEY, list));
+    return read;
+  }
+
+  private Optional<List<Map<String, Object>>> readRunList() {
     runListUnsupported = false;
 
     if (primaryIsConfigured()) {

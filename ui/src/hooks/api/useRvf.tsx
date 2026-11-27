@@ -1,6 +1,6 @@
-import { useQuery } from '@tanstack/react-query';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import RvfService from '../../api/RvfService.ts';
-import { RvfSource } from '../../types/rvf.ts';
+import { RvfRun, RvfSource } from '../../types/rvf.ts';
 import { parseRvfFailures, parseRvfReport } from '../../pages/rvf/rvfParser.ts';
 
 /** The build list. Opened deliberately, so it refetches on mount rather than polling. */
@@ -59,19 +59,50 @@ export function useRvfReport(
 }
 
 /**
+ * The newest run of each source, for the counts on the source tabs.
+ *
+ * Under the same key and limit as useRvfRuns(10, source), so the tab being shown shares the page's
+ * own request and only the others cost one each.
+ */
+export function useRvfLatestRuns(
+  sources?: RvfSource[],
+): Partial<Record<RvfSource, RvfRun>> {
+  const list = sources ?? [];
+  const results = useQueries({
+    queries: list.map(source => ({
+      queryKey: ['rvf-runs', 10, source],
+      queryFn: () => RvfService.getRuns(10, source),
+      staleTime: 60 * 1000,
+    })),
+  });
+  const latest: Partial<Record<RvfSource, RvfRun>> = {};
+  list.forEach((source, index) => {
+    const newest = results[index]?.data?.[0];
+    if (newest) latest[source] = newest;
+  });
+  return latest;
+}
+
+/**
  * How long each assertion failing in a run has been failing.
  *
  * Kept a while: the answer for a finished run only changes if older history were to change, which
  * it does not. Not asked for SI validation, which has a single run and nothing to count back.
  */
-export function useRvfFailingSince(runId?: string, source?: RvfSource) {
-  const { data } = useQuery({
-    queryKey: ['rvf-failing-since', runId, source],
-    queryFn: () => RvfService.getFailingSince(runId as string, source),
+export function useRvfFailingSince(
+  runId?: string,
+  source?: RvfSource,
+  kind: 'errors' | 'warnings' = 'errors',
+) {
+  const { data, isLoading } = useQuery({
+    queryKey: ['rvf-failing-since', runId, source, kind],
+    queryFn: () => RvfService.getFailingSince(runId as string, source, kind),
     enabled: !!runId && !!source && source !== 'SI_VALIDATION',
     staleTime: 30 * 60 * 1000,
   });
-  return { failingSince: data };
+  // isLoading rather than isFetching: a refetch keeps the tags it has, so only the first answer
+  // for a build is worth a placeholder.
+  return { failingSince: data, failingSinceLoading: isLoading };
 }
 
 /**

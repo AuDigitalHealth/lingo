@@ -33,6 +33,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -40,7 +41,11 @@ import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.mockito.Mockito;
+import org.springframework.security.authentication.TestingAuthenticationToken;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.web.reactive.function.client.ExchangeFilterFunction;
 import org.springframework.web.reactive.function.client.WebClient;
+import reactor.core.publisher.Mono;
 
 /**
  * Shapes here are taken from the live NCTS RVF server's {@code GET /result}. The thing most worth
@@ -1000,6 +1005,29 @@ class RvfBuildStatusClientTest {
                             + "]}}}")));
   }
 
+  /** A report failing one list of assertions and warning on another. */
+  private void stubReport(long runId, List<String> failing, List<String> warning) {
+    wireMock.stubFor(
+        get(urlPathEqualTo("/result/" + runId))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        "{\"rvfValidationResult\":{\"TestResult\":{\"assertionsFailed\":["
+                            + assertionsJson(failing)
+                            + "],\"assertionsWarning\":["
+                            + assertionsJson(warning)
+                            + "]}}}")));
+  }
+
+  private static String assertionsJson(List<String> uuids) {
+    return String.join(
+        ",",
+        uuids.stream()
+            .map(uuid -> "{\"assertionUuid\":\"" + uuid + "\",\"failureCount\":1}")
+            .toList());
+  }
+
   /** Four nightly runs, newest first, the oldest of which passed both assertions. */
   private void stubFourNights() {
     stubRuns(
@@ -1024,8 +1052,36 @@ class RvfBuildStatusClientTest {
 
     Map<String, RvfFailingSince> since = client().failingSince("104", 10, RvfSource.DAILY_BUILD);
 
-    assertThat(since.get("a")).isEqualTo(new RvfFailingSince("102", NIGHT_2.toString(), 3, false));
-    assertThat(since.get("b")).isEqualTo(new RvfFailingSince("103", NIGHT_3.toString(), 2, false));
+    assertThat(since.get("a"))
+        .isEqualTo(
+            new RvfFailingSince(
+                "102", NIGHT_2.toString(), 3, false, List.of(true, true, true, false)));
+    assertThat(since.get("b"))
+        .isEqualTo(
+            new RvfFailingSince(
+                "103", NIGHT_3.toString(), 2, false, List.of(true, true, false, false)));
+  }
+
+  @Test
+  void theHistoryGoesOnPastTheStreakSoABreakShowsAsOne() {
+    // Failed, passed for a night, failed again: one run in the streak, but the strip has to show
+    // the earlier failure too, or a grey box would claim a history that did not happen.
+    stubRuns(
+        "["
+            + dailyRun(104, "COMPLETE", NIGHT_4)
+            + ","
+            + dailyRun(103, "COMPLETE", NIGHT_3)
+            + ","
+            + dailyRun(102, "COMPLETE", NIGHT_2)
+            + "]");
+    stubReport(104, "a");
+    stubReport(103);
+    stubReport(102, "a");
+
+    RvfFailingSince a = client().failingSince("104", 10, RvfSource.DAILY_BUILD).get("a");
+
+    assertThat(a.runs()).isEqualTo(1);
+    assertThat(a.history()).containsExactly(true, false, true);
   }
 
   @Test
@@ -1049,6 +1105,8 @@ class RvfBuildStatusClientTest {
 
     assertThat(a.runs()).isEqualTo(2);
     assertThat(a.atLeast()).isTrue();
+    // Unknown rather than passed: the page must not draw it as a night it was fixed.
+    assertThat(a.history()).containsExactly(true, true, null, false);
   }
 
   @Test
@@ -1080,6 +1138,163 @@ class RvfBuildStatusClientTest {
     client.failingSince("104", 10, RvfSource.DAILY_BUILD);
 
     wireMock.verify(1, getRequestedFor(urlPathEqualTo("/result/103")));
+  }
+
+  @Test
+  void theReportsAreReadSideBySideRatherThanInTurn() {
+    // Read in turn, four slow reports kept the page waiting for the sum of them.
+    stubFourNights();
+    for (long runId = 101; runId <= 104; runId++) {
+      wireMock.stubFor(
+          get(urlPathEqualTo("/result/" + runId))
+              .willReturn(
+                  aResponse()
+                      .withFixedDelay(600)
+                      .withHeader("Content-Type", "application/json")
+                      .withBody(
+                          "{\"rvfValidationResult\":{\"TestResult\":{\"assertionsFailed\":["
+                              + "{\"assertionUuid\":\"a\",\"failureCount\":1}]}}}")));
+    }
+
+    Instant start = Instant.now();
+    RvfFailingSince a = client().failingSince("104", 10, RvfSource.DAILY_BUILD).get("a");
+    Duration took = Duration.between(start, Instant.now());
+
+    assertThat(a.runs()).isEqualTo(4);
+    // In turn would be 2.4 seconds; side by side is a little over one delay.
+    assertThat(took).isLessThan(Duration.ofMillis(1800));
+  }
+
+  @Test
+  void theReportsReadSideBySideStillCarryTheSignedInUser() {
+    // The real RVF clients carry the IMS cookie filter, which reads the signed-in user from a
+    // ThreadLocal. Reading on other threads without passing that across failed every read, and
+    // no tag ever showed. This filter fails the same way the real one did.
+    stubFourNights();
+    ExchangeFilterFunction needsUser =
+        (request, next) -> {
+          if (SecurityContextHolder.getContext().getAuthentication() == null) {
+            return Mono.error(new IllegalStateException("no signed-in user on this thread"));
+          }
+          return next.exchange(request);
+        };
+    RvfBuildStatusClient client =
+        new RvfBuildStatusClient(
+            snowstormClient,
+            "MAIN/SNOMEDCT-AU/AUAMT",
+            WebClient.builder().baseUrl(wireMock.baseUrl()).filter(needsUser).build(),
+            WebClient.builder().baseUrl(wireMock.baseUrl() + "/token").build(),
+            WebClient.builder().baseUrl(wireMock.baseUrl()).filter(needsUser).build(),
+            WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+            wireMock.baseUrl(),
+            "",
+            "",
+            wireMock.baseUrl() + "/token",
+            "id",
+            "secret",
+            30,
+            72,
+            30,
+            35,
+            50,
+            5,
+            30,
+            20,
+            "DAILYBUILD",
+            "PRODUCTION",
+            "");
+
+    SecurityContextHolder.getContext()
+        .setAuthentication(new TestingAuthenticationToken("author", "cookie"));
+    try {
+      RvfFailingSince a = client.failingSince("104", 10, RvfSource.DAILY_BUILD).get("a");
+
+      assertThat(a).isNotNull();
+      assertThat(a.runs()).isEqualTo(3);
+    } finally {
+      SecurityContextHolder.clearContext();
+    }
+  }
+
+  @Test
+  void warmingAheadMeansOpeningABuildReadsNothingMoreAndNoReportTwice() {
+    stubFourNights();
+    RvfBuildStatusClient client = client();
+
+    // As the run list endpoint does, then the page opening the newest build straight after,
+    // while the warm-up may still be reading.
+    client.warmFailingSince(client.listRuns(10, RvfSource.DAILY_BUILD), RvfSource.DAILY_BUILD);
+    RvfFailingSince a = client.failingSince("104", 10, RvfSource.DAILY_BUILD).get("a");
+
+    assertThat(a.runs()).isEqualTo(3);
+    for (long runId = 101; runId <= 104; runId++) {
+      wireMock.verify(1, getRequestedFor(urlPathEqualTo("/result/" + runId)));
+    }
+  }
+
+  @Test
+  void warningsHaveTheirOwnHistoryFromTheSameReports() {
+    stubRuns(
+        "["
+            + dailyRun(104, "COMPLETE", NIGHT_4)
+            + ","
+            + dailyRun(103, "COMPLETE", NIGHT_3)
+            + ","
+            + dailyRun(102, "COMPLETE", NIGHT_2)
+            + "]");
+    stubReport(104, List.of("a"), List.of("w"));
+    stubReport(103, List.of(), List.of("w"));
+    stubReport(102, List.of(), List.of());
+    RvfBuildStatusClient client = client();
+
+    Map<String, RvfFailingSince> errors = client.failingSince("104", 10, RvfSource.DAILY_BUILD);
+    Map<String, RvfFailingSince> warnings =
+        client.failingSince("104", 10, RvfSource.DAILY_BUILD, true);
+
+    assertThat(errors).containsOnlyKeys("a");
+    assertThat(warnings).containsOnlyKeys("w");
+    assertThat(warnings.get("w").runs()).isEqualTo(2);
+    assertThat(warnings.get("w").history()).containsExactly(true, true, false);
+    // The warnings tab costs no reads beyond the errors tab's.
+    for (long runId = 102; runId <= 104; runId++) {
+      wireMock.verify(1, getRequestedFor(urlPathEqualTo("/result/" + runId)));
+    }
+  }
+
+  @Test
+  void theRunListIsReadOnceForEveryoneAskingWithinAMinute() {
+    // The page's list, each source tab's count and failingSince's walk all ask at once.
+    stubFourNights();
+    RvfBuildStatusClient client = client();
+
+    client.listRuns(10, RvfSource.DAILY_BUILD);
+    client.listRuns(10, RvfSource.PRODUCTION_BUILD);
+    client.failingSince("104", 10, RvfSource.DAILY_BUILD);
+
+    wireMock.verify(1, getRequestedFor(urlPathEqualTo("/result")));
+  }
+
+  @Test
+  void aReportIsFetchedOnceThoughAskedForAgain() {
+    // The warm-up reads it, then the page asks for it as the build it opens.
+    stubReport(104, "a");
+    RvfBuildStatusClient client = client();
+
+    client.getReport("104", "loc-104", RvfSource.DAILY_BUILD);
+    client.getReport("104", "loc-104", RvfSource.DAILY_BUILD);
+
+    wireMock.verify(1, getRequestedFor(urlPathEqualTo("/result/104")));
+  }
+
+  @Test
+  void aReportThatCouldNotBeReadIsAskedForAgainRatherThanRemembered() {
+    wireMock.stubFor(get(urlPathEqualTo("/result/104")).willReturn(aResponse().withStatus(503)));
+    RvfBuildStatusClient client = client();
+
+    assertThat(client.getReport("104", "loc-104", RvfSource.DAILY_BUILD)).isNull();
+    stubReport(104, "a");
+
+    assertThat(client.getReport("104", "loc-104", RvfSource.DAILY_BUILD)).isNotNull();
   }
 
   @Test
