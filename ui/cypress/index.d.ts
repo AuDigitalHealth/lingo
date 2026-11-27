@@ -66,6 +66,7 @@ declare namespace Cypress {
     interceptPostAdditionalFieldValue(): Chainable<any>;
     interceptPostComment(): Chainable<any>;
     interceptMergeTickets(): Chainable<any>;
+    interceptCloneTicket(): Chainable<any>;
     interceptMergePreview(): Chainable<any>;
     interceptDeleteComment(): Chainable<any>;
     interceptPostAttachment(): Chainable<any>;

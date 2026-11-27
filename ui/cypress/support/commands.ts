@@ -198,6 +198,13 @@ Cypress.Commands.add('interceptMergeTickets', () => {
   }).as('mergeTickets');
 });
 
+Cypress.Commands.add('interceptCloneTicket', () => {
+  cy.intercept({
+    method: 'POST',
+    url: `/api/tickets/*/clone`,
+  }).as('cloneTicket');
+});
+
 Cypress.Commands.add('interceptMergePreview', () => {
   cy.intercept({
     method: 'GET',

@@ -24,6 +24,7 @@ import au.gov.digitalhealth.lingo.exception.TicketImportProblem;
 import au.gov.digitalhealth.lingo.exception.TicketStateClosedProblem;
 import au.gov.digitalhealth.lingo.service.TicketProductNameDerivationService;
 import au.gov.digitalhealth.tickets.TicketBacklogDto;
+import au.gov.digitalhealth.tickets.TicketCloneRequest;
 import au.gov.digitalhealth.tickets.TicketDto;
 import au.gov.digitalhealth.tickets.TicketDtoExtended;
 import au.gov.digitalhealth.tickets.TicketDtoOptionals;
@@ -52,6 +53,7 @@ import au.gov.digitalhealth.tickets.repository.IterationRepository;
 import au.gov.digitalhealth.tickets.repository.ScheduleRepository;
 import au.gov.digitalhealth.tickets.repository.StateRepository;
 import au.gov.digitalhealth.tickets.repository.TicketRepository;
+import au.gov.digitalhealth.tickets.service.TicketCloneService;
 import au.gov.digitalhealth.tickets.service.TicketHistoryService;
 import au.gov.digitalhealth.tickets.service.TicketMergeService;
 import au.gov.digitalhealth.tickets.service.TicketServiceImpl;
@@ -101,6 +103,7 @@ public class TicketController {
   protected final Log logger = LogFactory.getLog(getClass());
   private final TicketServiceImpl ticketService;
   private final TicketMergeService ticketMergeService;
+  private final TicketCloneService ticketCloneService;
 
   private final TicketHistoryService ticketHistoryService;
   private final TicketRepository ticketRepository;
@@ -123,6 +126,7 @@ public class TicketController {
   public TicketController(
       TicketServiceImpl ticketService,
       TicketMergeService ticketMergeService,
+      TicketCloneService ticketCloneService,
       TicketHistoryService ticketHistoryService,
       TicketRepository ticketRepository,
       StateRepository stateRepository,
@@ -133,6 +137,7 @@ public class TicketController {
       ZoneId businessZoneId) {
     this.ticketService = ticketService;
     this.ticketMergeService = ticketMergeService;
+    this.ticketCloneService = ticketCloneService;
     this.ticketHistoryService = ticketHistoryService;
     this.ticketRepository = ticketRepository;
     this.stateRepository = stateRepository;
@@ -239,6 +244,18 @@ public class TicketController {
       @RequestBody TicketMergeRequest mergeRequest) {
 
     return new ResponseEntity<>(ticketMergeService.merge(mergeRequest), HttpStatus.OK);
+  }
+
+  /**
+   * Creates a copy of a ticket, titled "Cloned - " plus the original title, and links it to the
+   * original. The body chooses whether attachments and comments are copied too; it may be omitted.
+   */
+  @PostMapping(value = "/api/tickets/{ticketId}/clone")
+  public ResponseEntity<TicketDtoExtended> cloneTicket(
+      @PathVariable Long ticketId, @RequestBody(required = false) TicketCloneRequest cloneRequest) {
+
+    return new ResponseEntity<>(
+        ticketCloneService.cloneTicket(ticketId, cloneRequest), HttpStatus.OK);
   }
 
   @DeleteMapping(value = "/api/tickets/{ticketId}")

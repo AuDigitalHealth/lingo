@@ -47,6 +47,7 @@ import {
   TicketFilterDto,
   TicketHistoryEntryDto,
   TicketMergePreview,
+  TicketCloneRequest,
   TicketMergeRequest,
   UiSearchConfiguration,
   UiSearchConfigurationDto,
@@ -130,6 +131,21 @@ const TicketsService = {
    */
   async mergeTicketPair(request: TicketMergeRequest): Promise<Ticket> {
     const response = await api.post(`/api/tickets/merge`, request);
+    if (response.status != 200) {
+      this.handleErrors();
+    }
+    return response.data as Ticket;
+  },
+
+  /**
+   * Creates a copy of a ticket, titled "Cloned - " plus the original title and linked to the
+   * original. Returns the new ticket.
+   */
+  async cloneTicket(
+    ticketId: number,
+    request: TicketCloneRequest,
+  ): Promise<Ticket> {
+    const response = await api.post(`/api/tickets/${ticketId}/clone`, request);
     if (response.status != 200) {
       this.handleErrors();
     }

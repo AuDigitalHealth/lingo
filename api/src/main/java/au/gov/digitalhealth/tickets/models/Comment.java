@@ -75,6 +75,16 @@ public class Comment extends BaseAuditableEntity {
         .build();
   }
 
+  /**
+   * A new comment with the original's text, author and timestamps, for copying it onto another
+   * ticket. The caller sets the ticket.
+   */
+  public static Comment copyOf(Comment original) {
+    Comment copy = of(original);
+    copy.keepAuditDetailsOf(original);
+    return copy;
+  }
+
   @PrePersist
   public void prePersist() {
     if (jiraCreated != null) {

@@ -27,6 +27,8 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - You can now merge duplicate tickets. Select two tickets in the backlog and choose **Merge Tickets**. You see a preview of what will move before you confirm. Comments, attachments, external requesters, labels, links and field values move to the ticket you keep. Snomio stops the merge, and tells you why, if the ticket being removed has work on it that would be lost.
 - The **Add Ticket Association** windows, on a ticket and on a task, now have a **Create New Ticket** button. It creates a ticket and links it in one step, so you no longer have to go to the backlog first.
 - The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
+- You can now clone a ticket. Open the ticket and select **Clone Ticket** (the copy icon at the top). The new ticket is called "Cloned - " plus the original title, has the same details, and is linked to the original. You can choose to copy its attachments and comments too; copied ones keep their original author and date. If adding "Cloned - " would make the title too long, you are asked to shorten it first. Products and task links are not copied.
+- You can now create several tickets at once. In **Create Ticket** on the backlog, select **Add title** (or press Enter) for another title row, or paste a list with one title per line. Each title becomes its own ticket, and you stay on the backlog.
 
 ### Changed
 - Updated the ECL editor in Snodine to a newer version.

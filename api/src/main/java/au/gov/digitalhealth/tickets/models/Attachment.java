@@ -71,6 +71,27 @@ public class Attachment extends BaseAuditableEntity {
   @JsonBackReference(value = "ticket-attachment")
   private Ticket ticket;
 
+  /**
+   * A new attachment row pointing at the same stored file as the original, with the original's
+   * uploader and timestamps, for copying it onto another ticket. The caller sets the ticket. Files
+   * are addressed by sha256, so nothing is copied on disk.
+   */
+  public static Attachment copyOf(Attachment original) {
+    Attachment copy =
+        Attachment.builder()
+            .description(original.getDescription())
+            .filename(original.getFilename())
+            .location(original.getLocation())
+            .thumbnailLocation(original.getThumbnailLocation())
+            .length(original.getLength())
+            .sha256(original.getSha256())
+            .jiraCreated(original.getJiraCreated())
+            .attachmentType(original.getAttachmentType())
+            .build();
+    copy.keepAuditDetailsOf(original);
+    return copy;
+  }
+
   @PrePersist
   public void prePersist() {
     if (jiraCreated != null) {

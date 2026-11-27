@@ -516,6 +516,14 @@ export interface TicketMergeRequest {
   additionalFieldChoices: TicketMergeAdditionalFieldChoice[];
 }
 
+/** Body of POST /api/tickets/{id}/clone. The ticket's own fields are always copied. */
+export interface TicketCloneRequest {
+  copyAttachments: boolean;
+  copyComments: boolean;
+  // Only sent when "Cloned - " plus the original title is too long and the author shortened it.
+  title?: string;
+}
+
 /** Response of GET /api/tickets/merge/preview. */
 export interface TicketMergePreview {
   retainedTicket: TicketDto;

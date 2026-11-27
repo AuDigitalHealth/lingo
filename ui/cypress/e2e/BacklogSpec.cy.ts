@@ -130,6 +130,51 @@ describe('Backlog Spec', () => {
     cy.get('#ticket-title').should('have.text', title);
   });
 
+  // Issue #2082: several titles in one go, added with the button, Enter and a pasted list.
+  it('creates several tickets from the create ticket modal', () => {
+    const stamp = Date.now();
+    const titles = [1, 2, 3, 4].map(n => `e2e-backlog-multi-${stamp}-${n}`);
+    visitBacklogPage();
+    cy.get('[data-testid="create-ticket"]').click();
+    cy.get('[data-testid="create-ticket-title"] input').type(titles[0]);
+    cy.get('[data-testid="create-ticket-add-title"]').click();
+    cy.get('[data-testid="create-ticket-title-1"] input')
+      .should('have.focus')
+      .type(`${titles[1]}{enter}`);
+    cy.get('[data-testid="create-ticket-title-2"] input')
+      .should('have.focus')
+      .trigger('paste', {
+        clipboardData: {
+          getData: () => `${titles[2]}\n\n${titles[3]}\n`,
+        },
+      });
+    cy.get('[data-testid="create-ticket-title-3"] input').should(
+      'have.value',
+      titles[3],
+    );
+    // A blank row is ignored, and a removed one is not created.
+    cy.get('[data-testid="create-ticket-add-title"]').click();
+    cy.get('[data-testid="create-ticket-add-title"]').click();
+    cy.get('[data-testid="create-ticket-title-5"] input').type('to remove');
+    cy.get('[data-testid="create-ticket-remove-title-5"]').click();
+
+    cy.intercept('POST', '/api/tickets').as('createTicket');
+    cy.get('[data-testid="create-ticket-submit"]')
+      .should('have.text', 'Create 4 Tickets')
+      .click();
+
+    for (const expected of titles) {
+      cy.wait('@createTicket').then(({ request, response }) => {
+        expect(response?.statusCode).to.eq(200);
+        expect(request.body).to.deep.equal({ title: expected });
+        ticketIds.push((response?.body as Ticket).id);
+      });
+    }
+    cy.get('#create-ticket-modal').should('not.exist');
+    cy.contains('Created 4 tickets').should('be.visible');
+    cy.url().should('not.include', '/individual/');
+  });
+
   it(
     'filters on priority, label, release and status',
     { scrollBehavior: false },

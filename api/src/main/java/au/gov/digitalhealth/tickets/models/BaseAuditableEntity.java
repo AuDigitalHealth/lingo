@@ -15,13 +15,17 @@
  */
 package au.gov.digitalhealth.tickets.models;
 
+import com.fasterxml.jackson.annotation.JsonIgnore;
 import jakarta.persistence.Column;
 import jakarta.persistence.GeneratedValue;
 import jakarta.persistence.GenerationType;
 import jakarta.persistence.Id;
 import jakarta.persistence.MappedSuperclass;
+import jakarta.persistence.PrePersist;
+import jakarta.persistence.Transient;
 import jakarta.persistence.Version;
 import java.time.Instant;
+import lombok.AccessLevel;
 import lombok.AllArgsConstructor;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
@@ -63,4 +67,40 @@ public abstract class BaseAuditableEntity {
   @Column(name = "modified_by")
   @LastModifiedBy
   private String modifiedBy;
+
+  /**
+   * An entity this one is a copy of, whose creation and modification details it should keep. Set
+   * through {@link #keepAuditDetailsOf} and applied on persist; never stored or serialised.
+   */
+  @Transient
+  @JsonIgnore
+  @ToString.Exclude
+  @Getter(AccessLevel.NONE)
+  @Setter(AccessLevel.NONE)
+  private BaseAuditableEntity auditDetailsSource;
+
+  /**
+   * Makes this new entity keep the original's author and timestamps when it is saved, instead of
+   * the current user and time. Used when copying rows onto another ticket (ticket clone), so a
+   * copied comment still reads as written by its author, on the day they wrote it.
+   */
+  public void keepAuditDetailsOf(BaseAuditableEntity original) {
+    this.auditDetailsSource = original;
+  }
+
+  /**
+   * Applies {@link #keepAuditDetailsOf}. JPA runs entity listeners before the entity's own
+   * callbacks, so this overwrites what {@code AuditingEntityListener} has just filled in. Named
+   * uniquely so a subclass's own {@code prePersist} does not override it.
+   */
+  @PrePersist
+  void applyKeptAuditDetails() {
+    if (auditDetailsSource == null) {
+      return;
+    }
+    created = auditDetailsSource.getCreated();
+    createdBy = auditDetailsSource.getCreatedBy();
+    modified = auditDetailsSource.getModified();
+    modifiedBy = auditDetailsSource.getModifiedBy();
+  }
 }

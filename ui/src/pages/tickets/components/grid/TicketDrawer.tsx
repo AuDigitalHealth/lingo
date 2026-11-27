@@ -1,7 +1,7 @@
-import { Drawer, IconButton } from '@mui/material';
+import { Drawer, IconButton, Tooltip } from '@mui/material';
 import IndividualTicketEdit from '../../individual/IndividualTicketEdit';
 import { Box, styled } from '@mui/system';
-import { Close, Delete } from '@mui/icons-material';
+import { Close, ContentCopy, Delete } from '@mui/icons-material';
 import { useLocation, useNavigate, useParams } from 'react-router-dom';
 import { useDeleteTicket } from '../../../../hooks/api/tickets/useUpdateTicket';
 import { useTicketByTicketNumber } from '../../../../hooks/api/tickets/useTicketById';
@@ -9,6 +9,7 @@ import { Ticket } from '../../../../types/tickets/ticket';
 import { useState } from 'react';
 import WarningModal from '../../../../themes/overrides/WarningModal';
 import useTicketStore from '../../../../stores/TicketStore';
+import CloneTicketModal from '../CloneTicketModal';
 
 export const StyledFakeLink = styled('a')({
   textDecoration: 'none',
@@ -35,6 +36,7 @@ export default function TicketDrawer({ onDelete }: TicketDrawerProps) {
 
   const [deleteConfirmationModalOpen, setDeleteConfirmationModalOpen] =
     useState(false);
+  const [cloneModalOpen, setCloneModalOpen] = useState(false);
 
   const ticket = useTicketByTicketNumber(ticketNumber, true);
   const ticketDeleteMutation = useDeleteTicket();
@@ -53,14 +55,17 @@ export default function TicketDrawer({ onDelete }: TicketDrawerProps) {
     });
   };
 
+  // The screen hosting this drawer: the path with '/individual/:ticketNumber' removed.
+  const hostPath = () => pathname.split('/').slice(0, -2).join('/');
+
   const navigateBack = () => {
-    const currentPath = pathname;
+    navigate(hostPath());
+  };
 
-    // Remove '/individual/:ticketId' from the path
-    const newPath = currentPath.split('/').slice(0, -2).join('/');
-
-    // Navigate to the new path
-    navigate(newPath);
+  // Opens the clone in this same drawer, so the author stays on the screen they were on.
+  const handleCloned = (clone: Ticket) => {
+    setCloneModalOpen(false);
+    navigate(`${hostPath()}/individual/${clone.ticketNumber}`);
   };
 
   return (
@@ -75,6 +80,23 @@ export default function TicketDrawer({ onDelete }: TicketDrawerProps) {
           <Box sx={{ display: 'flex', justifyContent: 'flex-end', padding: 1 }}>
             {ticket.data && (
               <>
+                {cloneModalOpen && (
+                  <CloneTicketModal
+                    open={cloneModalOpen}
+                    ticket={ticket.data}
+                    handleClose={() => setCloneModalOpen(false)}
+                    onCloned={handleCloned}
+                  />
+                )}
+                <Tooltip title="Clone Ticket">
+                  <IconButton
+                    data-testid="ticket-clone"
+                    aria-label="Clone Ticket"
+                    onClick={() => setCloneModalOpen(true)}
+                  >
+                    <ContentCopy />
+                  </IconButton>
+                </Tooltip>
                 <WarningModal
                   open={deleteConfirmationModalOpen}
                   handleClose={

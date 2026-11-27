@@ -470,6 +470,7 @@ export default function TicketsActionBar({
         open={ticketModalOpen}
         handleClose={() => setTicketModalOpen(false)}
         title={'Create Ticket'}
+        allowMultiple
       />
       <ExportModal
         open={exportModalOpen}
