@@ -11,7 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
 ## [Unreleased]
-- No updates yet.
+### Added
+
+### Changed
+- NMPC Product Authorisation Number (`680041000220101`) validation now accepts the HPRA `TR` and `DPR` prefixes as well as `PA` and `PPA`, e.g. `TR2309/017/001` and `DPR1328/016/002`. The prefix group in `valueRegexValidation` in `default-model-config.yaml` changes from `P(P)?A` to `(PPA|PA|TR|DPR)`; the digit and slash parts and the EMA `EU/...` branch are unchanged. The validation error message lists the new examples. Requested by HSE (RITM0582061). (#2089)
+
+### Fixed
+- Fixed `WHATS_NEW.md` holding every user-facing entry since 1.4.9 under `[Unreleased]`: the 1.4.10, 1.4.11 and 1.4.12 releases renamed the section in `CHANGELOG.md` only. The entries are now under `[1.4.10]`, `[1.4.11]` and `[1.4.12]`, matched to the release each shipped in using the technical changelog, so the "new version released" notice and the changelog window show the right changes for each version. The release pipeline is fixed separately. (#2089)
+
+### Security
+
+### Deprecated
+
+### Removed
 
 
 ## [1.4.12] - 2026-11-27

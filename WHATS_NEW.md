@@ -14,8 +14,40 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+
+### Changed
+- The **Product Authorisation Number** on an NMPC product now accepts numbers that start with TR or DPR, such as TR2309/017/001 and DPR1328/016/002, as well as PA, PPA and EU numbers.
+
+### Fixed
+
+### Security
+
+### Deprecated
+
+### Removed
+
+
+## [1.4.12] - 2026-11-27
+### Added
 - Added a **Release Validation** page, in the left menu, showing how the nightly validation of the terminology went. Depending on your deployment it has tabs for the **Daily Build**, the **Production Build** and **SI Validation**, each showing how many checks its latest build failed. Pick a build from the strip along the top to see whether it passed, how many errors and warnings it had, and how that compares with the build before it. Open an error or a warning to see the concepts it affected, follow a concept through to the terminology browser, copy the list, or download the full set as a CSV. The counts of what is newly failing and what has been fixed since the previous build can be clicked to see exactly which checks changed. The **Failing since** column marks an error that is new in the build as **NEW**. For one that has been failing longer, it shows a strip of the last ten builds, red where the check failed and grey where it passed, with how long it has been failing underneath, such as "3 runs · since 25 Nov". The **Warnings** tab has the same for warnings, in a **Warning since** column. Both lists open with the new ones first, then the ones that started most recently. Click the column heading to sort that way, and again for the longest standing first. A build's details all appear together once they are ready, and the header says how long the validation took, such as "Ran today 05:12 · 23 min". **Copy Link** gives you a link to the build, or to a single finding, that opens the same thing for whoever you send it to.
 - Snodine now tidies an ECL expression when you create or update a query-based reference set. The saved expression has the descriptions between pipes (|...|), line breaks and extra spaces taken out, so the reference set can be published. Term filters and comments are kept. To tidy an expression saved before this change, open it, choose **Update** and confirm.
+- You can now clone a ticket. Open the ticket and select **Clone Ticket** (the copy icon at the top). The new ticket is called "Cloned - " plus the original title, has the same details, and is linked to the original. You can choose to copy its attachments and comments too; copied ones keep their original author and date. If adding "Cloned - " would make the title too long, you are asked to shorten it first. Products and task links are not copied.
+- You can now create several tickets at once. In **Create Ticket** on the backlog, select **Add title** (or press Enter) for another title row, or paste a list with one title per line. Each title becomes its own ticket, and you stay on the backlog.
+
+### Changed
+- Updated the ECL editor in Snodine to a newer version.
+
+### Fixed
+- Fixed shared links to pages that remember what you were looking at, such as a filtered backlog. Opening one took you to the page's default view instead of the view that was shared.
+
+
+## [1.4.11] - 2026-11-10
+### Fixed
+- Fixed clicking a ticket on My Tasks, Tasks, Tasks Requiring Review or the task page taking you to the backlog. The ticket now opens in a panel over the page you were on, so you keep your place.
+
+
+## [1.4.10] - 2026-11-10
+### Added
 - When you change the priority of a ticket that already has a due date, you are now asked whether to change the due date to the one the new priority gives, or keep the date it has.
 - You can now filter the backlog on labels a ticket has and labels it does not have. The **Labels** filter has a **Has** list, for any or all of its labels, and a **Has none of** list. For example, you can find tickets labelled AMT but not MC. **External Requesters** works the same way.
 - You can now show tickets that match one set of filters or another. Choose **+ OR group** above the backlog to start a second set of column filters. A saved filter keeps its groups.
@@ -27,11 +59,8 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - You can now merge duplicate tickets. Select two tickets in the backlog and choose **Merge Tickets**. You see a preview of what will move before you confirm. Comments, attachments, external requesters, labels, links and field values move to the ticket you keep. Snomio stops the merge, and tells you why, if the ticket being removed has work on it that would be lost.
 - The **Add Ticket Association** windows, on a ticket and on a task, now have a **Create New Ticket** button. It creates a ticket and links it in one step, so you no longer have to go to the backlog first.
 - The Tick and Flick refset page now has an **Open in TS Browser** link next to the refset name.
-- You can now clone a ticket. Open the ticket and select **Clone Ticket** (the copy icon at the top). The new ticket is called "Cloned - " plus the original title, has the same details, and is linked to the original. You can choose to copy its attachments and comments too; copied ones keep their original author and date. If adding "Cloned - " would make the title too long, you are asked to shorten it first. Products and task links are not copied.
-- You can now create several tickets at once. In **Create Ticket** on the backlog, select **Add title** (or press Enter) for another title row, or paste a list with one title per line. Each title becomes its own ticket, and you stay on the backlog.
 
 ### Changed
-- Updated the ECL editor in Snodine to a newer version.
 - Priority 2 tickets are now due at the end of the release after the one the request came in during. If no release covers the request date, or the next release has not been set up yet, the due date is 60 days after the request.
 - On the **Edit Priorities** page, a priority that follows releases now has a **Releases after the request's release** box. Enter 0 for the release the request came in during, 1 for the release after it, 2 for the one after that, and so on.
 - A priority's time allowed can now be set in days, weeks or months, and can be rounded to the end of the month.
@@ -41,8 +70,6 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - A saved filter that used **Not Equals** with **Match All** on labels or external requesters still works. You can no longer edit that rule, only remove it.
 
 ### Fixed
-- Fixed shared links to pages that remember what you were looking at, such as a filtered backlog. Opening one took you to the page's default view instead of the view that was shared.
-- Fixed clicking a ticket on My Tasks, Tasks, Tasks Requiring Review or the task page taking you to the backlog. The ticket now opens in a panel over the page you were on, so you keep your place.
 - Fixed dates on a ticket showing month first for some people. They now always show as day/month/year.
 - Fixed a concept added back to a reference set, after having been removed from it, being added a second time instead of its original entry being restored. The duplicate showed up as a validation failure about the reference set snapshot. Entries already duplicated are not corrected by this, and need tidying up separately.
 - Tasks that are **Ready For Review** in the Authoring Platform now show with their own icon in the task list, rather than looking deleted. A new task status added by SNOMED International in future will no longer stop the task list loading.
@@ -69,9 +96,6 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 ### Security
 - Updated several components, including the comment and description editor, to fix security problems. You will not notice any difference.
 
-### Deprecated
-
-### Removed
 
 ## [1.4.9] - 2026-09-25
 - A product save that fails because the task is busy (for example, while it is being classified or promoted) now tells you to wait and reopen the product before you try again. It used to show a general server error.
