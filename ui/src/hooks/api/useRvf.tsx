@@ -1,12 +1,31 @@
 import { useQuery } from '@tanstack/react-query';
 import RvfService from '../../api/RvfService.ts';
+import { RvfSource } from '../../types/rvf.ts';
 import { parseRvfFailures, parseRvfReport } from '../../pages/rvf/rvfParser.ts';
 
 /** The build list. Opened deliberately, so it refetches on mount rather than polling. */
-export function useRvfRuns(limit = 20) {
+/**
+ * Which sources this deployment offers, in the order to present them.
+ *
+ * Configuration rather than content, so it is held for the session: a deployment does not gain a
+ * validation server while someone is reading the page.
+ */
+export function useRvfSources() {
   const { isLoading, data, error } = useQuery({
-    queryKey: ['rvf-runs', limit],
-    queryFn: () => RvfService.getRuns(limit),
+    queryKey: ['rvf-sources'],
+    queryFn: () => RvfService.getSources(),
+    staleTime: Infinity,
+  });
+  return { sourcesLoading: isLoading, sources: data, error };
+}
+
+export function useRvfRuns(limit = 20, source?: RvfSource, enabled = true) {
+  const { isLoading, data, error } = useQuery({
+    // Keyed by source: the three are separate bodies of runs, and sharing a key would show one
+    // source's builds under another's heading for as long as the cache held.
+    queryKey: ['rvf-runs', limit, source],
+    queryFn: () => RvfService.getRuns(limit, source),
+    enabled,
     staleTime: 60 * 1000,
   });
   return { runsLoading: isLoading, runs: data, error };
@@ -18,13 +37,18 @@ export function useRvfRuns(limit = 20) {
  * Kept for a while once fetched: a finished run's report does not change, and it is a large
  * document to pull twice.
  */
-export function useRvfReport(runId?: string, storageLocation?: string) {
+export function useRvfReport(
+  runId?: string,
+  storageLocation?: string,
+  source?: RvfSource,
+) {
   const { isLoading, data, error } = useQuery({
-    queryKey: ['rvf-report', runId, storageLocation],
+    queryKey: ['rvf-report', runId, storageLocation, source],
     queryFn: async () => {
       const raw = await RvfService.getReport(
         runId as string,
         storageLocation as string,
+        source,
       );
       return parseRvfReport(raw, runId as string, storageLocation);
     },
@@ -32,6 +56,22 @@ export function useRvfReport(runId?: string, storageLocation?: string) {
     staleTime: 30 * 60 * 1000,
   });
   return { reportLoading: isLoading, report: data, error };
+}
+
+/**
+ * How long each assertion failing in a run has been failing.
+ *
+ * Kept a while: the answer for a finished run only changes if older history were to change, which
+ * it does not. Not asked for SI validation, which has a single run and nothing to count back.
+ */
+export function useRvfFailingSince(runId?: string, source?: RvfSource) {
+  const { data } = useQuery({
+    queryKey: ['rvf-failing-since', runId, source],
+    queryFn: () => RvfService.getFailingSince(runId as string, source),
+    enabled: !!runId && !!source && source !== 'SI_VALIDATION',
+    staleTime: 30 * 60 * 1000,
+  });
+  return { failingSince: data };
 }
 
 /**
@@ -45,14 +85,16 @@ export function useRvfFailures(
   storageLocation?: string,
   assertionId?: string,
   enabled = false,
+  source?: RvfSource,
 ) {
   const { isLoading, data, error } = useQuery({
-    queryKey: ['rvf-failures', runId, storageLocation, assertionId],
+    queryKey: ['rvf-failures', runId, storageLocation, assertionId, source],
     queryFn: async () => {
       const raw = await RvfService.getFailures(
         runId as string,
         storageLocation as string,
         assertionId,
+        source,
       );
       return parseRvfFailures(raw);
     },

@@ -34,4 +34,20 @@ describe('attemptedRoute', () => {
 
     expect(postLoginRoute()).toBe('/dashboard/settings/label');
   });
+
+  it('keeps the query string, which for some pages is the page', () => {
+    // A Release Validation link names the build to open. Dropping the query sent every shared
+    // link to that page's default build, because this is what the cold-load bounce replays.
+    const link =
+      '/dashboard/release-validation?runId=1794273699622&storageLocation=ncts-20261130-17317-rvf17341';
+    rememberAttemptedRoute(link);
+
+    expect(postLoginRoute()).toBe(link);
+  });
+
+  it('still works for a path with no query', () => {
+    rememberAttemptedRoute('/dashboard/tickets/backlog');
+
+    expect(postLoginRoute()).toBe('/dashboard/tickets/backlog');
+  });
 });

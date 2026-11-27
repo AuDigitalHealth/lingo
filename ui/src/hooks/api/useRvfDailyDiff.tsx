@@ -1,5 +1,6 @@
 import { useMemo } from 'react';
 import { useRvfRuns } from './useRvf';
+import { RvfSource } from '../../types/rvf';
 import { RvfRun } from '../../types/rvf';
 
 /**
@@ -33,15 +34,18 @@ const change = (now?: number | null, before?: number | null) =>
     ? undefined
     : now - before;
 
-export function useRvfDailyDiff(runId?: string): RvfDailyDiff {
-  const { runs } = useRvfRuns(10);
+export function useRvfDailyDiff(
+  runId?: string,
+  source: RvfSource = 'DAILY_BUILD',
+): RvfDailyDiff {
+  const { runs } = useRvfRuns(10, source);
 
   return useMemo(() => {
-    // Daily runs only where the server reports a kind. A project validation stands alone - the
+    // The server has already narrowed the list to this source, so no filtering by kind is wanted
+    // here - doing it again would drop every production run, which carries kind RELEASE, and
+    // leave that tab with nothing to compare. A project validation still stands alone: the
     // Authoring Platform gives the current one and no history to put it against.
-    const finished = (runs ?? [])
-      .filter(run => run.kind === 'DAILY' || run.kind === undefined)
-      .filter(completed);
+    const finished = (runs ?? []).filter(completed);
 
     const index = runId ? finished.findIndex(run => run.runId === runId) : 0;
     if (index < 0) return {};

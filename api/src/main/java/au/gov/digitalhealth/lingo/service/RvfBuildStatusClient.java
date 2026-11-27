@@ -21,14 +21,22 @@ import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuild.Outcome;
 import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuildStatus;
 import au.gov.digitalhealth.lingo.service.ServiceStatus.Severity;
 import au.gov.digitalhealth.lingo.util.CacheConstants;
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.JsonNode;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import java.net.URLEncoder;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Collections;
 import java.util.Comparator;
+import java.util.HashMap;
+import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
@@ -77,6 +85,36 @@ public class RvfBuildStatusClient {
   /** Re-fetched a little before it expires, so a request is never made with a dead token. */
   private static final Duration TOKEN_EXPIRY_MARGIN = Duration.ofSeconds(30);
 
+  /** The furthest back {@link #failingSince} will count, whatever depth it is asked for. */
+  private static final int MAX_FAILING_SINCE_RUNS = 30;
+
+  /** How many runs' failing assertions are remembered: a few weeks of nightly and release runs. */
+  private static final int FAILING_BY_RUN_ENTRIES = 200;
+
+  private static final ObjectMapper JSON = new ObjectMapper();
+
+  /** The UUIDs each completed run failed, by source, run id and storage location. */
+  private final Map<String, Set<String>> failingByRun =
+      Collections.synchronizedMap(
+          new LinkedHashMap<>(64, 0.75f, true) {
+            @Override
+            protected boolean removeEldestEntry(Map.Entry<String, Set<String>> eldest) {
+              return size() > FAILING_BY_RUN_ENTRIES;
+            }
+          });
+
+  private static final String AUTHORIZATION = "Authorization";
+  private static final String BEARER_PREFIX = "Bearer ";
+
+  // Field names in RVF's run and report JSON.
+  private static final String TOTAL_FAILURES = "totalFailures";
+  private static final String TOTAL_TESTS_RUN = "totalTestsRun";
+  private static final String TOTAL_WARNINGS = "totalWarnings";
+  private static final String TEST_FILE_NAME = "testFileName";
+  private static final String STORAGE_LOCATION = "storageLocation";
+  private static final String LAST_MODIFIED = "lastModified";
+  private static final String STATE = "state";
+
   /**
    * Pulls the run id and storage location out of the report URL the Authoring Platform gives.
    *
@@ -89,12 +127,12 @@ public class RvfBuildStatusClient {
   private final SnowstormClient snowstormClient;
   private final String defaultBranch;
   private final WebClient rvfApiClient;
-  private final WebClient rvfFallbackApiClient;
+  private final WebClient rvfSiApiClient;
   private final WebClient authoringPlatformApiClient;
   private final WebClient rvfTokenClient;
   private final String rvfApiUrl;
-  private final String rvfFallbackApiUrl;
-  private final String fallbackProjectKey;
+  private final String rvfSiApiUrl;
+  private final String siProjectKey;
   private final String tokenUri;
   private final String clientId;
   private final String clientSecret;
@@ -105,6 +143,16 @@ public class RvfBuildStatusClient {
   private final int runsToScan;
   private final String dailyBuildMarker;
   private final String releaseBuildMarker;
+
+  /**
+   * Which sources this deployment offers, in the order the page should present them.
+   *
+   * <p>Deployment-specific rather than derived: AMT validates a daily build, a production package
+   * and the project at SNOMED International, where NMPC has only the last of those. Left empty it
+   * falls back to everything the addresses support, so a deployment that has not been told about
+   * this property keeps working.
+   */
+  private final List<RvfSource> configuredSources;
 
   /** Set when the server answered that it has no run list, as distinct from not answering. */
   private volatile boolean runListUnsupported;
@@ -117,11 +165,12 @@ public class RvfBuildStatusClient {
       @Value("${ihtsdo.ap.defaultBranch}") String defaultBranch,
       @Qualifier("rvfApiClient") WebClient rvfApiClient,
       @Qualifier("rvfTokenClient") WebClient rvfTokenClient,
-      @Qualifier("rvfFallbackApiClient") WebClient rvfFallbackApiClient,
+      @Qualifier("rvfSiApiClient") WebClient rvfSiApiClient,
       @Qualifier("authoringPlatformApiClient") WebClient authoringPlatformApiClient,
       @Value("${ihtsdo.rvf.api.url:}") String rvfApiUrl,
-      @Value("${ihtsdo.rvf.fallback.api.url:}") String rvfFallbackApiUrl,
-      @Value("${ihtsdo.rvf.fallback.project:${ihtsdo.ap.projectKey:}}") String fallbackProjectKey,
+      @Value("${ihtsdo.rvf.si.api.url:${ihtsdo.rvf.fallback.api.url:}}") String rvfSiApiUrl,
+      @Value("${ihtsdo.rvf.si.project:${ihtsdo.rvf.fallback.project:${ihtsdo.ap.projectKey:}}}")
+          String siProjectKey,
       @Value("${ihtsdo.rvf.oauth2.token-uri:}") String tokenUri,
       @Value("${ihtsdo.rvf.oauth2.client-id:}") String clientId,
       @Value("${ihtsdo.rvf.oauth2.client-secret:}") String clientSecret,
@@ -134,16 +183,17 @@ public class RvfBuildStatusClient {
       @Value("${ihtsdo.rvf.report-timeout-seconds:30}") long reportTimeoutSeconds,
       @Value("${ihtsdo.rvf.instances-per-assertion:20}") int instancesPerAssertion,
       @Value("${ihtsdo.rvf.daily-build-marker:DAILYBUILD}") String dailyBuildMarker,
-      @Value("${ihtsdo.rvf.release-build-marker:PRODUCTION}") String releaseBuildMarker) {
+      @Value("${ihtsdo.rvf.release-build-marker:PRODUCTION}") String releaseBuildMarker,
+      @Value("${ihtsdo.rvf.sources:}") String sources) {
     this.snowstormClient = snowstormClient;
     this.defaultBranch = defaultBranch;
     this.rvfApiClient = rvfApiClient;
-    this.rvfFallbackApiClient = rvfFallbackApiClient;
+    this.rvfSiApiClient = rvfSiApiClient;
     this.authoringPlatformApiClient = authoringPlatformApiClient;
     this.rvfTokenClient = rvfTokenClient;
     this.rvfApiUrl = rvfApiUrl;
-    this.rvfFallbackApiUrl = rvfFallbackApiUrl;
-    this.fallbackProjectKey = fallbackProjectKey;
+    this.rvfSiApiUrl = rvfSiApiUrl;
+    this.siProjectKey = siProjectKey;
     this.tokenUri = tokenUri;
     this.clientId = clientId;
     this.clientSecret = clientSecret;
@@ -157,6 +207,54 @@ public class RvfBuildStatusClient {
     this.instancesPerAssertion = instancesPerAssertion;
     this.dailyBuildMarker = dailyBuildMarker;
     this.releaseBuildMarker = releaseBuildMarker;
+    this.configuredSources =
+        isBlank(sources)
+            ? List.of()
+            : Stream.of(sources.split(","))
+                .map(String::trim)
+                .filter(value -> !value.isEmpty())
+                .map(RvfBuildStatusClient::configuredSource)
+                .flatMap(Optional::stream)
+                .distinct()
+                .toList();
+  }
+
+  /**
+   * One name from {@code ihtsdo.rvf.sources}, read strictly.
+   *
+   * <p>Not {@link RvfSource#of}, which turns anything it does not know into the daily build - right
+   * for a request parameter, wrong here, where a misspelt name would quietly swap the tab the
+   * deployment asked for for a daily build tab.
+   */
+  private static Optional<RvfSource> configuredSource(String name) {
+    try {
+      return Optional.of(RvfSource.valueOf(name.toUpperCase()));
+    } catch (IllegalArgumentException e) {
+      log.warning("Ignoring unknown source '" + name + "' in ihtsdo.rvf.sources");
+      return Optional.empty();
+    }
+  }
+
+  /**
+   * The sources this deployment can actually show, in presentation order.
+   *
+   * <p>What is configured, narrowed to what the addresses support: naming a source that has no
+   * server behind it would put a tab on the page that can only ever be empty. An empty answer means
+   * Release Validation has nothing to show at all.
+   */
+  public List<RvfSource> availableSources() {
+    List<RvfSource> wanted =
+        configuredSources.isEmpty() ? List.of(RvfSource.values()) : configuredSources;
+    return wanted.stream().filter(this::supports).toList();
+  }
+
+  /**
+   * DAILY_BUILD and PRODUCTION_BUILD are the NCTS server's run list, so they need its address and
+   * credentials. SI_VALIDATION is reached through the SI address, which is the only one that serves
+   * its reports.
+   */
+  private boolean supports(RvfSource source) {
+    return source.isSiServer() ? siIsConfigured() : primaryIsConfigured();
   }
 
   @Cacheable(CacheConstants.RVF_BUILD_STATUS_CACHE)
@@ -167,8 +265,8 @@ public class RvfBuildStatusClient {
       return RvfBuildStatus.builder().configured(false).build();
     }
 
-    List<Map<String, Object>> runs = getRuns();
-    if (runs == null) {
+    Optional<List<Map<String, Object>>> readable = getRuns();
+    if (readable.isEmpty()) {
       // A server that said it has no run list did answer, so it is reachable - it simply cannot
       // report this. Anything else means we got nothing back at all.
       boolean answered = runListUnsupported;
@@ -183,10 +281,11 @@ public class RvfBuildStatusClient {
           .reachable(answered)
           .runListSupported(false)
           .project(projectValidation)
-          .projectKey(projectValidation == null ? null : fallbackProjectKey)
+          .projectKey(projectValidation == null ? null : siProjectKey)
           .severity(overallSeverity(projectValidation))
           .build();
     }
+    List<Map<String, Object>> runs = readable.get();
 
     // The two kinds are reported separately because they say different things: the daily is about
     // content as it stands tonight, a release run is about a package being prepared to publish.
@@ -214,7 +313,7 @@ public class RvfBuildStatusClient {
    * one. The AP embeds the whole RVF report, so the counts come back without a second call.
    */
   private RvfBuild getProjectValidation() {
-    if (isBlank(fallbackProjectKey)) {
+    if (isBlank(siProjectKey)) {
       return null;
     }
 
@@ -223,14 +322,13 @@ public class RvfBuildStatusClient {
       validation =
           authoringPlatformApiClient
               .get()
-              .uri("/projects/{project}/validation", fallbackProjectKey)
+              .uri("/projects/{project}/validation", siProjectKey)
               .retrieve()
               .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
               .timeout(timeout)
               .block();
     } catch (Exception e) {
-      log.warning(
-          "Could not read validation for project " + fallbackProjectKey + ": " + e.getMessage());
+      log.warning("Could not read validation for project " + siProjectKey + ": " + e.getMessage());
       return null;
     }
 
@@ -249,7 +347,7 @@ public class RvfBuildStatusClient {
         finishedAt == null ? null : ChronoUnit.HOURS.between(finishedAt, Instant.now());
 
     Map<String, Object> testResult = testResultOf(validation);
-    Integer failures = testResult == null ? null : integer(testResult.get("totalFailures"));
+    Integer failures = integer(testResult.get(TOTAL_FAILURES));
 
     // Project validation is occasional rather than nightly, so it is aged on the release limits.
     Outcome outcome =
@@ -264,27 +362,28 @@ public class RvfBuildStatusClient {
         .severity(worse(resultSeverity, ageSeverity))
         .state(executionStatus)
         .releaseFile(testFileNameOf(validation))
-        .totalTestsRun(testResult == null ? null : integer(testResult.get("totalTestsRun")))
+        .totalTestsRun(integer(testResult.get(TOTAL_TESTS_RUN)))
         .totalFailures(failures)
-        .totalWarnings(testResult == null ? null : integer(testResult.get("totalWarnings")))
+        .totalWarnings(integer(testResult.get(TOTAL_WARNINGS)))
         .reportUrl(string(validation.get("rvfUrl")))
         .lastRunAt(finishedAt == null ? null : finishedAt.toString())
         .hoursSinceLastRun(hoursSince)
         .build();
   }
 
+  /** Empty where the validation carries no test result yet; every count then reads as null. */
   @SuppressWarnings("unchecked")
   private Map<String, Object> testResultOf(Map<String, Object> validation) {
     Object report = validation.get("report");
     if (!(report instanceof Map<?, ?> reportMap)) {
-      return null;
+      return Map.of();
     }
     Object result = ((Map<String, Object>) reportMap).get("rvfValidationResult");
     if (!(result instanceof Map<?, ?> resultMap)) {
-      return null;
+      return Map.of();
     }
     Object testResult = ((Map<String, Object>) resultMap).get("TestResult");
-    return testResult instanceof Map<?, ?> m ? (Map<String, Object>) m : null;
+    return testResult instanceof Map<?, ?> m ? (Map<String, Object>) m : Map.of();
   }
 
   @SuppressWarnings("unchecked")
@@ -299,7 +398,7 @@ public class RvfBuildStatusClient {
     }
     Object config = ((Map<String, Object>) resultMap).get("validationConfig");
     return config instanceof Map<?, ?> c
-        ? string(((Map<String, Object>) c).get("testFileName"))
+        ? string(((Map<String, Object>) c).get(TEST_FILE_NAME))
         : null;
   }
 
@@ -313,7 +412,7 @@ public class RvfBuildStatusClient {
    */
   private String reportUrl(Map<String, Object> run) {
     String runId = string(run.get("runId"));
-    String storageLocation = string(run.get("storageLocation"));
+    String storageLocation = string(run.get(STORAGE_LOCATION));
     if (runId == null || storageLocation == null) {
       return null;
     }
@@ -328,15 +427,14 @@ public class RvfBuildStatusClient {
    * Whether either RVF server is usable.
    *
    * <p>The primary is the NCTS one, which AMT deployments use: it is behind an oauth2-proxy and
-   * needs a complete set of Keycloak client credentials. The fallback is SNOMED International's,
-   * which takes the IMS cookie every other client here already carries, so an address is all it
-   * needs.
+   * needs a complete set of Keycloak client credentials. The other is SNOMED International's, which
+   * takes the IMS cookie every other client here already carries, so an address is all it needs.
    *
    * <p>A half-filled credential set leaves the primary unusable rather than silently falling back,
    * so a typo is reported as misconfiguration instead of quietly changing which server answers.
    */
   public boolean isConfigured() {
-    return primaryIsConfigured() || fallbackIsConfigured();
+    return primaryIsConfigured() || siIsConfigured();
   }
 
   private boolean primaryIsConfigured() {
@@ -344,8 +442,8 @@ public class RvfBuildStatusClient {
         && Stream.of(tokenUri, clientId, clientSecret).noneMatch(RvfBuildStatusClient::isBlank);
   }
 
-  private boolean fallbackIsConfigured() {
-    return !isBlank(rvfFallbackApiUrl);
+  private boolean siIsConfigured() {
+    return !isBlank(rvfSiApiUrl);
   }
 
   private static boolean isBlank(String value) {
@@ -374,7 +472,7 @@ public class RvfBuildStatusClient {
   }
 
   private boolean packageNameContains(Map<String, Object> run, String marker) {
-    String file = string(run.get("testFileName"));
+    String file = string(run.get(TEST_FILE_NAME));
     return file != null && !marker.isBlank() && file.toUpperCase().contains(marker.toUpperCase());
   }
 
@@ -396,7 +494,7 @@ public class RvfBuildStatusClient {
         runs.stream()
             .sorted(
                 Comparator.comparingLong(
-                        (Map<String, Object> run) -> epochMillisOrZero(run.get("lastModified")))
+                        (Map<String, Object> run) -> epochMillisOrZero(run.get(LAST_MODIFIED)))
                     .reversed())
             .toList();
 
@@ -408,10 +506,10 @@ public class RvfBuildStatusClient {
     Instant lastRunAt = finishedAt(newest);
     Long hoursSince = lastRunAt == null ? null : ChronoUnit.HOURS.between(lastRunAt, Instant.now());
 
-    Integer failures = nothingCompleted ? null : integer(newest.get("totalFailures"));
+    Integer failures = nothingCompleted ? null : integer(newest.get(TOTAL_FAILURES));
     // The previous *completed* run: one that failed or is still going carries no count to compare.
     Integer previousFailures =
-        completed.size() > 1 ? integer(completed.get(1).get("totalFailures")) : null;
+        completed.size() > 1 ? integer(completed.get(1).get(TOTAL_FAILURES)) : null;
 
     Outcome outcome = nothingCompleted ? Outcome.NO_RESULT : outcomeOf(failures);
     Severity resultSeverity = severityOfResult(outcome);
@@ -422,12 +520,12 @@ public class RvfBuildStatusClient {
         .resultSeverity(resultSeverity)
         .ageSeverity(ageSeverity)
         .severity(worse(resultSeverity, ageSeverity))
-        .state(string(newest.get("state")))
+        .state(string(newest.get(STATE)))
         .newerRunInProgress(newerRunInProgress)
-        .releaseFile(string(newest.get("testFileName")))
-        .totalTestsRun(nothingCompleted ? null : integer(newest.get("totalTestsRun")))
+        .releaseFile(string(newest.get(TEST_FILE_NAME)))
+        .totalTestsRun(nothingCompleted ? null : integer(newest.get(TOTAL_TESTS_RUN)))
         .totalFailures(failures)
-        .totalWarnings(nothingCompleted ? null : integer(newest.get("totalWarnings")))
+        .totalWarnings(nothingCompleted ? null : integer(newest.get(TOTAL_WARNINGS)))
         .previousTotalFailures(previousFailures)
         .failuresChange(
             failures == null || previousFailures == null ? null : failures - previousFailures)
@@ -446,11 +544,11 @@ public class RvfBuildStatusClient {
    * shape knowledge in the page that draws it means a change to what is displayed does not need a
    * change to a Java record, a DTO and a TypeScript interface in step.
    */
-  public String getReport(String runId, String storageLocation) {
+  public String getReport(String runId, String storageLocation, RvfSource source) {
     if (!isConfigured()) {
       return null;
     }
-    return readRaw("/result/{runId}", runId, storageLocation, null);
+    return readRaw("/result/{runId}", runId, storageLocation, null, source);
   }
 
   /**
@@ -459,24 +557,28 @@ public class RvfBuildStatusClient {
    * <p>Also passed through. Naming the affected concepts is the one thing the browser cannot do for
    * itself, and that has its own endpoint rather than being folded in here.
    */
-  public String getFailuresRaw(String runId, String storageLocation, String assertionId) {
+  public String getFailuresRaw(
+      String runId, String storageLocation, String assertionId, RvfSource source) {
     if (!isConfigured()) {
       return null;
     }
-    return readRaw("/result/{runId}/failures", runId, storageLocation, assertionId);
+    return readRaw("/result/{runId}/failures", runId, storageLocation, assertionId, source);
   }
 
-  private String readRaw(String path, String runId, String storageLocation, String assertionId) {
-    boolean usePrimary = primaryIsConfigured();
-    WebClient client = usePrimary ? rvfApiClient : rvfFallbackApiClient;
-    String url = usePrimary ? rvfApiUrl : rvfFallbackApiUrl;
+  private String readRaw(
+      String path, String runId, String storageLocation, String assertionId, RvfSource source) {
+    // The source decides the server, not which happens to be configured. A deployment can have
+    // both, and an SI run id fetched from the NCTS server is a 404 at best.
+    boolean usePrimary = !source.isSiServer() && primaryIsConfigured();
+    WebClient client = usePrimary ? rvfApiClient : rvfSiApiClient;
+    String url = usePrimary ? rvfApiUrl : rvfSiApiUrl;
 
     WebClient.RequestHeadersSpec<?> request =
         client
             .get()
             .uri(
                 uriBuilder -> {
-                  uriBuilder.path(path).queryParam("storageLocation", storageLocation);
+                  uriBuilder.path(path).queryParam(STORAGE_LOCATION, storageLocation);
                   if (assertionId != null && !assertionId.isBlank()) {
                     uriBuilder.queryParam("assertionId", assertionId);
                   }
@@ -488,7 +590,7 @@ public class RvfBuildStatusClient {
       if (token == null) {
         return null;
       }
-      request = request.header("Authorization", "Bearer " + token);
+      request = request.header(AUTHORIZATION, BEARER_PREFIX + token);
     }
 
     try {
@@ -519,7 +621,7 @@ public class RvfBuildStatusClient {
     }
 
     boolean usePrimary = primaryIsConfigured();
-    WebClient client = usePrimary ? rvfApiClient : rvfFallbackApiClient;
+    WebClient client = usePrimary ? rvfApiClient : rvfSiApiClient;
 
     WebClient.RequestHeadersSpec<?> request = client.get().uri("/assertions");
     if (usePrimary) {
@@ -527,7 +629,7 @@ public class RvfBuildStatusClient {
       if (token == null) {
         return Map.of();
       }
-      request = request.header("Authorization", "Bearer " + token);
+      request = request.header(AUTHORIZATION, BEARER_PREFIX + token);
     }
 
     try {
@@ -599,14 +701,18 @@ public class RvfBuildStatusClient {
    * to hundreds of megabytes, which is not worth assembling in memory on the way past. The concept
    * names are missing from it for the same reason they are missing from the rows - but this is the
    * complete list, which is what a download is for.
+   *
+   * <p>Empty where it could not be read at all, which is not the same as an export with no rows.
    */
-  public byte[] getFailuresCsv(String runId, String storageLocation, String assertionId) {
+  public Optional<byte[]> getFailuresCsv(
+      String runId, String storageLocation, String assertionId, RvfSource source) {
     if (!isConfigured()) {
-      return null;
+      return Optional.empty();
     }
 
-    boolean usePrimary = primaryIsConfigured();
-    WebClient client = usePrimary ? rvfApiClient : rvfFallbackApiClient;
+    // As above: the source names the server, because both can be configured at once.
+    boolean usePrimary = !source.isSiServer() && primaryIsConfigured();
+    WebClient client = usePrimary ? rvfApiClient : rvfSiApiClient;
 
     WebClient.RequestHeadersSpec<?> request =
         client
@@ -615,7 +721,7 @@ public class RvfBuildStatusClient {
                 uriBuilder -> {
                   uriBuilder
                       .path("/result/{runId}/failures")
-                      .queryParam("storageLocation", storageLocation)
+                      .queryParam(STORAGE_LOCATION, storageLocation)
                       .queryParam("format", "csv");
                   if (assertionId != null && !assertionId.isBlank()) {
                     uriBuilder.queryParam("assertionId", assertionId);
@@ -626,16 +732,17 @@ public class RvfBuildStatusClient {
     if (usePrimary) {
       String token = token();
       if (token == null) {
-        return null;
+        return Optional.empty();
       }
-      request = request.header("Authorization", "Bearer " + token);
+      request = request.header(AUTHORIZATION, BEARER_PREFIX + token);
     }
 
     try {
-      return request.retrieve().bodyToMono(byte[].class).timeout(reportTimeout).block();
+      return Optional.ofNullable(
+          request.retrieve().bodyToMono(byte[].class).timeout(reportTimeout).block());
     } catch (Exception e) {
       log.warning("Could not export failures for run " + runId + ": " + e.getMessage());
-      return null;
+      return Optional.empty();
     }
   }
 
@@ -644,29 +751,177 @@ public class RvfBuildStatusClient {
    *
    * <p>Not cached: the page is opened deliberately and a stale list there is more annoying than a
    * second's wait, where the header indicator is polled constantly and must not be.
+   *
+   * <p>Kept for callers that only want the daily build, which is what the page opens on.
    */
   public List<RvfRun> listRuns(int limit) {
-    if (!isConfigured()) {
+    return listRuns(limit, RvfSource.DAILY_BUILD);
+  }
+
+  /**
+   * Recent runs for one source, newest first.
+   *
+   * <p>DAILY_BUILD and PRODUCTION_BUILD are the same run list told apart by a marker in the package
+   * name, so both are a filter over one call. SI has no run list at all - the Authoring Platform's
+   * record of the validation it started is the only route to it - so it answers with that single
+   * run and no history behind it.
+   *
+   * <p>A source this deployment does not offer is an empty list rather than an error: the page only
+   * shows tabs for what {@link #availableSources()} reports, so asking for another means a stale
+   * link or a changed configuration, and an empty tab says that better than a failure.
+   */
+  public List<RvfRun> listRuns(int limit, RvfSource source) {
+    if (!availableSources().contains(source)) {
       return List.of();
     }
 
-    List<Map<String, Object>> runs = getRuns();
-    if (runs == null) {
-      // A server that cannot list its runs still has one worth showing: the Authoring Platform
-      // knows the id of the validation it started, which is the only route to a report on
-      // SNOMED International's RVF. Without this the page is empty while the header indicator,
-      // reading the same validation, shows a result - which reads as the page being broken.
-      return runListUnsupported ? projectValidationAsRun() : List.of();
+    if (source.isSiServer()) {
+      return projectValidationAsRun();
     }
 
-    return runs.stream()
+    return getRuns().orElse(List.of()).stream()
+        .filter(source == RvfSource.DAILY_BUILD ? this::isDailyBuild : this::isReleaseBuild)
         .sorted(
             Comparator.comparingLong(
-                    (Map<String, Object> run) -> epochMillisOrZero(run.get("lastModified")))
+                    (Map<String, Object> run) -> epochMillisOrZero(run.get(LAST_MODIFIED)))
                 .reversed())
         .limit(Math.max(1, limit))
         .map(this::toRun)
         .toList();
+  }
+
+  /**
+   * For each assertion failing in a run, how long it has been failing.
+   *
+   * <p>RVF has no history of a failure, so this reads back through the earlier completed runs of
+   * the same source, one report at a time, until every assertion has been found passing or {@code
+   * depth} runs have been counted. A run that cannot be read ends the walk rather than being
+   * skipped: skipping it would join two separate streaks into one.
+   *
+   * <p>What is kept of each report is only the set of assertion UUIDs that failed, cached because a
+   * finished run never changes. So the first visit to a build costs up to {@code depth} report
+   * reads, and every later one, including the next night's, costs one.
+   *
+   * <p>SI_VALIDATION has a single run and nothing to count back through, so it answers empty.
+   */
+  public Map<String, RvfFailingSince> failingSince(String runId, int depth, RvfSource source) {
+    if (source.isSiServer() || !availableSources().contains(source)) {
+      return Map.of();
+    }
+
+    List<RvfRun> runs = listRuns(runsToScan, source);
+    int index = -1;
+    for (int i = 0; i < runs.size(); i++) {
+      if (runs.get(i).runId().equals(runId)) {
+        index = i;
+        break;
+      }
+    }
+    if (index < 0) {
+      return Map.of();
+    }
+
+    RvfRun current = runs.get(index);
+    Optional<Set<String>> failingNow = failingAssertions(current, source);
+    if (failingNow.isEmpty()) {
+      return Map.of();
+    }
+
+    Map<String, RvfRun> since = new HashMap<>();
+    Map<String, Integer> count = new HashMap<>();
+    Set<String> open = new HashSet<>(failingNow.get());
+    for (String uuid : open) {
+      since.put(uuid, current);
+      count.put(uuid, 1);
+    }
+
+    List<RvfRun> earlier =
+        runs.subList(index + 1, runs.size()).stream()
+            .filter(RvfBuildStatusClient::isCompleted)
+            .limit(Math.max(0, Math.min(depth, MAX_FAILING_SINCE_RUNS) - 1L))
+            .toList();
+
+    for (RvfRun older : earlier) {
+      if (open.isEmpty()) {
+        break;
+      }
+      Optional<Set<String>> failedThen = failingAssertions(older, source);
+      if (failedThen.isEmpty()) {
+        break;
+      }
+      Set<String> failed = failedThen.get();
+      open.removeIf(
+          uuid -> {
+            if (!failed.contains(uuid)) {
+              return true;
+            }
+            since.put(uuid, older);
+            count.merge(uuid, 1, Integer::sum);
+            return false;
+          });
+    }
+
+    // Whatever is still open ran into the oldest run looked at, or one that could not be read, so
+    // its streak is a lower bound rather than where it started.
+    Map<String, RvfFailingSince> result = new HashMap<>();
+    for (String uuid : failingNow.get()) {
+      RvfRun first = since.get(uuid);
+      result.put(
+          uuid,
+          new RvfFailingSince(
+              first.runId(), first.endTime(), count.get(uuid), open.contains(uuid)));
+    }
+    return result;
+  }
+
+  private static boolean isCompleted(RvfRun run) {
+    return "COMPLETE".equalsIgnoreCase(run.state()) && run.totalFailures() != null;
+  }
+
+  /**
+   * The UUIDs of the assertions a run failed, or empty where its report could not be read.
+   *
+   * <p>Only a completed run's answer is cached: one still running can gain failures.
+   */
+  private Optional<Set<String>> failingAssertions(RvfRun run, RvfSource source) {
+    String key = source + "|" + run.runId() + "|" + run.storageLocation();
+    Set<String> cached = failingByRun.get(key);
+    if (cached != null) {
+      return Optional.of(cached);
+    }
+    if (run.storageLocation() == null) {
+      return Optional.empty();
+    }
+
+    String raw = getReport(run.runId(), run.storageLocation(), source);
+    if (raw == null) {
+      return Optional.empty();
+    }
+
+    JsonNode failed;
+    try {
+      JsonNode testResult = JSON.readTree(raw).path("rvfValidationResult").path("TestResult");
+      if (testResult.isMissingNode()) {
+        return Optional.empty();
+      }
+      failed = testResult.path("assertionsFailed");
+    } catch (JsonProcessingException e) {
+      log.warning("Could not read the report for run " + run.runId() + ": " + e.getMessage());
+      return Optional.empty();
+    }
+
+    Set<String> uuids = new HashSet<>();
+    for (JsonNode assertion : failed) {
+      String uuid = assertion.path("assertionUuid").asText("");
+      if (!uuid.isEmpty()) {
+        uuids.add(uuid);
+      }
+    }
+    Set<String> answer = Set.copyOf(uuids);
+    if (isCompleted(run)) {
+      failingByRun.put(key, answer);
+    }
+    return Optional.of(answer);
   }
 
   /**
@@ -684,7 +939,7 @@ public class RvfBuildStatusClient {
 
     Matcher matcher = REPORT_URL.matcher(validation.getReportUrl());
     if (!matcher.find()) {
-      log.info("Could not read a run id from the validation report URL for " + fallbackProjectKey);
+      log.info("Could not read a run id from the validation report URL for " + siProjectKey);
       return List.of();
     }
 
@@ -695,7 +950,7 @@ public class RvfBuildStatusClient {
             validation.getReleaseFile(),
             validation.getState(),
             "PROJECT",
-            fallbackProjectKey,
+            siProjectKey,
             null,
             validation.getLastRunAt(),
             validation.getTotalTestsRun(),
@@ -709,22 +964,28 @@ public class RvfBuildStatusClient {
     Long hoursSince =
         finishedAt == null ? null : ChronoUnit.HOURS.between(finishedAt, Instant.now());
     boolean daily = isDailyBuild(run);
-    Integer failures = hasCompleted(run) ? integer(run.get("totalFailures")) : null;
+    Integer failures = hasCompleted(run) ? integer(run.get(TOTAL_FAILURES)) : null;
 
     Outcome outcome = hasCompleted(run) ? outcomeOf(failures) : Outcome.NO_RESULT;
+    String kind;
+    if (daily) {
+      kind = "DAILY";
+    } else {
+      kind = isReleaseBuild(run) ? "RELEASE" : "OTHER";
+    }
 
     return new RvfRun(
         string(run.get("runId")),
-        string(run.get("storageLocation")),
-        string(run.get("testFileName")),
-        string(run.get("state")),
-        daily ? "DAILY" : isReleaseBuild(run) ? "RELEASE" : "OTHER",
+        string(run.get(STORAGE_LOCATION)),
+        string(run.get(TEST_FILE_NAME)),
+        string(run.get(STATE)),
+        kind,
         string(run.get("groups")),
         string(run.get("startTime")),
         finishedAt == null ? null : finishedAt.toString(),
-        integer(run.get("totalTestsRun")),
+        integer(run.get(TOTAL_TESTS_RUN)),
         failures,
-        integer(run.get("totalWarnings")),
+        integer(run.get(TOTAL_WARNINGS)),
         worse(severityOfResult(outcome), severityOfAge(hoursSince, daily)));
   }
 
@@ -745,8 +1006,8 @@ public class RvfBuildStatusClient {
 
   /** Whether a run finished and so has figures to read. */
   private boolean hasCompleted(Map<String, Object> run) {
-    return "COMPLETE".equalsIgnoreCase(string(run.get("state")))
-        && integer(run.get("totalFailures")) != null;
+    return "COMPLETE".equalsIgnoreCase(string(run.get(STATE)))
+        && integer(run.get(TOTAL_FAILURES)) != null;
   }
 
   private Outcome outcomeOf(Integer failures) {
@@ -795,7 +1056,7 @@ public class RvfBuildStatusClient {
   /** The newest completed run with nothing failing, or null if none did in the window read. */
   private String lastSuccessfulRunAt(List<Map<String, Object>> completed) {
     return completed.stream()
-        .filter(run -> Integer.valueOf(0).equals(integer(run.get("totalFailures"))))
+        .filter(run -> Integer.valueOf(0).equals(integer(run.get(TOTAL_FAILURES))))
         .map(this::finishedAt)
         .filter(java.util.Objects::nonNull)
         .findFirst()
@@ -811,7 +1072,7 @@ public class RvfBuildStatusClient {
    * it has to guess. {@code lastModified} is epoch milliseconds and needs no guessing.
    */
   private Instant finishedAt(Map<String, Object> run) {
-    Object lastModified = run.get("lastModified");
+    Object lastModified = run.get(LAST_MODIFIED);
     if (lastModified instanceof Number millis) {
       return Instant.ofEpochMilli(millis.longValue());
     }
@@ -830,26 +1091,31 @@ public class RvfBuildStatusClient {
    * than treated as a failure, so the UI can stay silent about a server that is perfectly healthy
    * and simply cannot answer the question.
    */
-  private List<Map<String, Object>> getRuns() {
+  private Optional<List<Map<String, Object>>> getRuns() {
     runListUnsupported = false;
 
     if (primaryIsConfigured()) {
-      List<Map<String, Object>> runs = readRuns(rvfApiClient, rvfApiUrl, true);
-      if (runs != null) {
+      Optional<List<Map<String, Object>>> runs = readRuns(rvfApiClient, rvfApiUrl, true);
+      if (runs.isPresent()) {
         return runs;
       }
     }
 
-    if (fallbackIsConfigured()) {
+    if (siIsConfigured()) {
       // A fresh attempt, so whatever the primary said about itself does not describe the fallback.
       runListUnsupported = false;
-      return readRuns(rvfFallbackApiClient, rvfFallbackApiUrl, false);
+      return readRuns(rvfSiApiClient, rvfSiApiUrl, false);
     }
 
-    return null;
+    return Optional.empty();
   }
 
-  private List<Map<String, Object>> readRuns(WebClient client, String url, boolean useBearerToken) {
+  /**
+   * One server's run list. Empty where nothing could be read, which is not the same as a server
+   * that answered with no runs: the first is a failure to report, the second a quiet night.
+   */
+  private Optional<List<Map<String, Object>>> readRuns(
+      WebClient client, String url, boolean useBearerToken) {
     WebClient.RequestHeadersSpec<?> request =
         client
             .get()
@@ -858,17 +1124,18 @@ public class RvfBuildStatusClient {
     if (useBearerToken) {
       String token = token();
       if (token == null) {
-        return null;
+        return Optional.empty();
       }
-      request = request.header("Authorization", "Bearer " + token);
+      request = request.header(AUTHORIZATION, BEARER_PREFIX + token);
     }
 
     try {
-      return request
-          .retrieve()
-          .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
-          .timeout(timeout)
-          .block();
+      return Optional.ofNullable(
+          request
+              .retrieve()
+              .bodyToMono(new ParameterizedTypeReference<List<Map<String, Object>>>() {})
+              .timeout(timeout)
+              .block());
     } catch (WebClientResponseException e) {
       if (e.getStatusCode() == HttpStatus.UNAUTHORIZED
           || e.getStatusCode() == HttpStatus.FORBIDDEN) {
@@ -876,20 +1143,20 @@ public class RvfBuildStatusClient {
         // reporting "unreachable" until the one in hand would have expired anyway.
         clearCachedToken();
         log.warning("RVF rejected the token for " + url + "; it will be fetched again next time");
-        return null;
+        return Optional.empty();
       }
       if (e.getStatusCode() == HttpStatus.NOT_FOUND
           || e.getStatusCode() == HttpStatus.METHOD_NOT_ALLOWED) {
         log.info(
             "RVF server does not list validation runs, so build status is unavailable: " + url);
         runListUnsupported = true;
-        return null;
+        return Optional.empty();
       }
       log.warning("Could not read the RVF run list from " + url + ": " + e.getMessage());
-      return null;
+      return Optional.empty();
     } catch (Exception e) {
       log.warning("Could not read the RVF run list from " + url + ": " + e.getMessage());
-      return null;
+      return Optional.empty();
     }
   }
 

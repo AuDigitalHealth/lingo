@@ -25,6 +25,7 @@ import {
   IconButton,
   Link,
   Stack,
+  Tooltip,
   Typography,
 } from '@mui/material';
 import {
@@ -32,6 +33,7 @@ import {
   Close,
   ContentCopy,
   Download,
+  Link as LinkIcon,
   OpenInNew,
 } from '@mui/icons-material';
 import { useRvfConceptNames, useRvfFailures } from '../../../hooks/api/useRvf';
@@ -39,7 +41,7 @@ import RvfService from '../../../api/RvfService';
 import { affectedConceptsText, conceptIdOf } from '../rvfParser';
 import useApplicationConfigStore from '../../../stores/ApplicationConfigStore';
 import { conceptBrowserUrl } from '../../../utils/helpers/conceptBrowserUrl';
-import { RvfAssertion } from '../../../types/rvf';
+import { RvfAssertion, RvfSource } from '../../../types/rvf';
 
 /**
  * What one assertion failed on.
@@ -63,6 +65,7 @@ const RvfFailureDrawer = ({
   runId,
   buildNumber,
   storageLocation,
+  source,
   groups,
   onClose,
 }: {
@@ -73,12 +76,15 @@ const RvfFailureDrawer = ({
   runId: string;
   buildNumber: string;
   storageLocation?: string;
+  /** Which server the run lives on; without it the backend assumes the daily build. */
+  source?: RvfSource;
   onClose: () => void;
 }) => {
   // Named as soon as the drawer opens. The names are the point of the list - an identifier on its
   // own tells nobody which concept is in trouble - and waiting for a button made every reader
   // press it every time.
   const [copied, setCopied] = useState(false);
+  const [linkCopied, setLinkCopied] = useState(false);
   const { applicationConfig } = useApplicationConfigStore();
 
   const { failures, failuresLoading } = useRvfFailures(
@@ -86,6 +92,7 @@ const RvfFailureDrawer = ({
     storageLocation,
     assertion.uuid,
     true,
+    source,
   );
 
   // The archive where it could be read, otherwise the sample the report carried - better than an
@@ -162,6 +169,30 @@ const RvfFailureDrawer = ({
             : `${rows.length} failing ${rows.length === 1 ? 'row' : 'rows'}`}
         </Typography>
         <Stack direction="row" spacing={1}>
+          <Tooltip
+            title={
+              linkCopied
+                ? 'Copied'
+                : 'Copy a link that opens this finding, in this build'
+            }
+          >
+            <Button
+              variant="outlined"
+              startIcon={linkCopied ? <Check /> : <LinkIcon />}
+              onClick={() => {
+                // The address as it stands, which the page has already put this assertion into.
+                // Built from window.location rather than assembled here so the two cannot drift.
+                void navigator.clipboard
+                  .writeText(window.location.href)
+                  .then(() => {
+                    setLinkCopied(true);
+                    setTimeout(() => setLinkCopied(false), 2000);
+                  });
+              }}
+            >
+              {linkCopied ? 'Copied' : 'Copy link'}
+            </Button>
+          </Tooltip>
           <Button
             variant="outlined"
             startIcon={copied ? <Check /> : <ContentCopy />}
@@ -191,6 +222,7 @@ const RvfFailureDrawer = ({
                 runId,
                 storageLocation,
                 assertion.uuid,
+                source,
               )}
               download
             >

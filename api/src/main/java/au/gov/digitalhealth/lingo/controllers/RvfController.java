@@ -16,7 +16,9 @@
 package au.gov.digitalhealth.lingo.controllers;
 
 import au.gov.digitalhealth.lingo.service.RvfBuildStatusClient;
+import au.gov.digitalhealth.lingo.service.RvfFailingSince;
 import au.gov.digitalhealth.lingo.service.RvfRun;
+import au.gov.digitalhealth.lingo.service.RvfSource;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,10 +50,28 @@ public class RvfController {
     this.rvfBuildStatusClient = rvfBuildStatusClient;
   }
 
-  /** Recent runs, newest first. Empty when no RVF server is configured. */
+  /**
+   * Which bodies of runs this deployment offers, in the order to present them.
+   *
+   * <p>Deployment-specific: AMT has a daily build, a production package and the project at SNOMED
+   * International; NMPC has only the last. An empty list means Release Validation has nothing to
+   * show, which is how the page knows not to draw itself.
+   */
+  @GetMapping(value = "/sources", produces = MediaType.APPLICATION_JSON_VALUE)
+  public List<RvfSource> sources() {
+    return rvfBuildStatusClient.availableSources();
+  }
+
+  /**
+   * Recent runs for one source, newest first.
+   *
+   * <p>Empty when no RVF server is configured, and equally when this deployment does not offer the
+   * source asked for - a stale link rather than a fault.
+   */
   @GetMapping(value = "/runs", produces = MediaType.APPLICATION_JSON_VALUE)
-  public List<RvfRun> runs(@RequestParam(defaultValue = "20") int limit) {
-    return rvfBuildStatusClient.listRuns(limit);
+  public List<RvfRun> runs(
+      @RequestParam(defaultValue = "20") int limit, @RequestParam(required = false) String source) {
+    return rvfBuildStatusClient.listRuns(limit, RvfSource.of(source));
   }
 
   /**
@@ -62,8 +82,10 @@ public class RvfController {
    */
   @GetMapping(value = "/runs/{runId}/report", produces = MediaType.APPLICATION_JSON_VALUE)
   public ResponseEntity<String> report(
-      @PathVariable String runId, @RequestParam String storageLocation) {
-    String report = rvfBuildStatusClient.getReport(runId, storageLocation);
+      @PathVariable String runId,
+      @RequestParam String storageLocation,
+      @RequestParam(required = false) String source) {
+    String report = rvfBuildStatusClient.getReport(runId, storageLocation, RvfSource.of(source));
     return report == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(report);
   }
 
@@ -72,9 +94,27 @@ public class RvfController {
   public ResponseEntity<String> failures(
       @PathVariable String runId,
       @RequestParam String storageLocation,
-      @RequestParam(required = false) String assertionId) {
-    String failures = rvfBuildStatusClient.getFailuresRaw(runId, storageLocation, assertionId);
+      @RequestParam(required = false) String assertionId,
+      @RequestParam(required = false) String source) {
+    String failures =
+        rvfBuildStatusClient.getFailuresRaw(
+            runId, storageLocation, assertionId, RvfSource.of(source));
     return failures == null ? ResponseEntity.notFound().build() : ResponseEntity.ok(failures);
+  }
+
+  /**
+   * How long each assertion failing in a run has been failing, by assertion UUID.
+   *
+   * <p>Counted back through earlier completed runs of the same source, at most {@code depth} runs
+   * including this one. Asked for separately from the report because the first answer for a build
+   * may take several report reads, and the page should not wait on it to draw the findings.
+   */
+  @GetMapping(value = "/runs/{runId}/failing-since", produces = MediaType.APPLICATION_JSON_VALUE)
+  public Map<String, RvfFailingSince> failingSince(
+      @PathVariable String runId,
+      @RequestParam(defaultValue = "10") int depth,
+      @RequestParam(required = false) String source) {
+    return rvfBuildStatusClient.failingSince(runId, depth, RvfSource.of(source));
   }
 
   /**
@@ -110,14 +150,18 @@ public class RvfController {
   public ResponseEntity<byte[]> failuresCsv(
       @PathVariable String runId,
       @RequestParam String storageLocation,
-      @RequestParam(required = false) String assertionId) {
-    byte[] csv = rvfBuildStatusClient.getFailuresCsv(runId, storageLocation, assertionId);
-    if (csv == null) {
-      return ResponseEntity.notFound().build();
-    }
+      @RequestParam(required = false) String assertionId,
+      @RequestParam(required = false) String source) {
     String name = assertionId == null ? "rvf-" + runId : "rvf-" + runId + "-" + assertionId;
-    return ResponseEntity.ok()
-        .header(HttpHeaders.CONTENT_DISPOSITION, "attachment; filename=\"" + name + ".csv\"")
-        .body(csv);
+    return rvfBuildStatusClient
+        .getFailuresCsv(runId, storageLocation, assertionId, RvfSource.of(source))
+        .map(
+            csv ->
+                ResponseEntity.ok()
+                    .header(
+                        HttpHeaders.CONTENT_DISPOSITION,
+                        "attachment; filename=\"" + name + ".csv\"")
+                    .body(csv))
+        .orElseGet(() -> ResponseEntity.notFound().build());
   }
 }

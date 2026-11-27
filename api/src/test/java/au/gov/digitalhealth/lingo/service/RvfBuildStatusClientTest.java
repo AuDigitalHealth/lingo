@@ -18,6 +18,7 @@ package au.gov.digitalhealth.lingo.service;
 import static com.github.tomakehurst.wiremock.client.WireMock.aResponse;
 import static com.github.tomakehurst.wiremock.client.WireMock.equalTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.get;
+import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
@@ -32,6 +33,7 @@ import com.github.tomakehurst.wiremock.core.WireMockConfiguration;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.BeforeEach;
@@ -101,13 +103,13 @@ class RvfBuildStatusClientTest {
 
   /** Both servers are the same WireMock instance here; which one answers is what is under test. */
   private RvfBuildStatusClient client(
-      String apiUrl, String fallbackUrl, String tokenUri, String clientId, String clientSecret) {
-    return client(apiUrl, fallbackUrl, tokenUri, clientId, clientSecret, "");
+      String apiUrl, String siUrl, String tokenUri, String clientId, String clientSecret) {
+    return client(apiUrl, siUrl, tokenUri, clientId, clientSecret, "");
   }
 
   private RvfBuildStatusClient client(
       String apiUrl,
-      String fallbackUrl,
+      String siUrl,
       String tokenUri,
       String clientId,
       String clientSecret,
@@ -120,7 +122,7 @@ class RvfBuildStatusClientTest {
         WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
         WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
         apiUrl,
-        fallbackUrl,
+        siUrl,
         projectKey,
         tokenUri,
         clientId,
@@ -134,7 +136,38 @@ class RvfBuildStatusClientTest {
         30,
         20,
         "DAILYBUILD",
-        "PRODUCTION");
+        "PRODUCTION",
+        // Unset, so availableSources() reports whatever the addresses support. The tests that
+        // care about the deployment-specific list pass their own through the overload below.
+        "");
+  }
+
+  /** A client whose deployment has been told which sources to offer. */
+  private RvfBuildStatusClient clientWithSources(String apiUrl, String siUrl, String sources) {
+    return new RvfBuildStatusClient(
+        snowstormClient,
+        "MAIN/SNOMEDCT-AU/AUAMT",
+        WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+        WebClient.builder().baseUrl(wireMock.baseUrl() + "/token").build(),
+        WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+        WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
+        apiUrl,
+        siUrl,
+        "AU",
+        apiUrl.isEmpty() ? "" : wireMock.baseUrl() + "/token",
+        apiUrl.isEmpty() ? "" : "id",
+        apiUrl.isEmpty() ? "" : "secret",
+        30,
+        72,
+        30,
+        35,
+        50,
+        5,
+        30,
+        20,
+        "DAILYBUILD",
+        "PRODUCTION",
+        sources);
   }
 
   private static final String DAILY_FILE =
@@ -848,5 +881,228 @@ class RvfBuildStatusClientTest {
   void aPrimaryAddressMissingItsCredentialsDoesNotOfferTheMenuItem() {
     // Half-configured is not configured: the page would open and never be able to load a run.
     assertThat(client(wireMock.baseUrl(), "", "", "", "").isConfigured()).isFalse();
+  }
+
+  // ---- which sources a deployment offers -------------------------------------------------
+
+  @Test
+  void anAmtStyleDeploymentOffersAllThree() {
+    assertThat(
+            clientWithSources(
+                    wireMock.baseUrl(),
+                    wireMock.baseUrl(),
+                    "DAILY_BUILD,PRODUCTION_BUILD,SI_VALIDATION")
+                .availableSources())
+        .containsExactly(
+            RvfSource.DAILY_BUILD, RvfSource.PRODUCTION_BUILD, RvfSource.SI_VALIDATION);
+  }
+
+  @Test
+  void anNmpcStyleDeploymentOffersOnlyTheInternationalOne() {
+    // The whole point of the property: the same build, told it has no daily of its own.
+    assertThat(clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION").availableSources())
+        .containsExactly(RvfSource.SI_VALIDATION);
+  }
+
+  @Test
+  void theConfiguredOrderIsThePresentationOrder() {
+    assertThat(
+            clientWithSources(wireMock.baseUrl(), wireMock.baseUrl(), "SI_VALIDATION,DAILY_BUILD")
+                .availableSources())
+        .containsExactly(RvfSource.SI_VALIDATION, RvfSource.DAILY_BUILD);
+  }
+
+  @Test
+  void aSourceWithNoServerBehindItIsNotOffered() {
+    // Naming it would put a tab on the page that can only ever be empty.
+    assertThat(
+            clientWithSources("", wireMock.baseUrl(), "DAILY_BUILD,PRODUCTION_BUILD,SI_VALIDATION")
+                .availableSources())
+        .containsExactly(RvfSource.SI_VALIDATION);
+  }
+
+  @Test
+  void sayingNothingOffersWhatTheAddressesSupport() {
+    // So a deployment that predates the property keeps the behaviour it had.
+    assertThat(clientWithSources(wireMock.baseUrl(), "", "").availableSources())
+        .containsExactly(RvfSource.DAILY_BUILD, RvfSource.PRODUCTION_BUILD);
+  }
+
+  @Test
+  void anUnreadableSourceNameFallsBackToTheDailyBuild() {
+    assertThat(RvfSource.of("nonsense")).isEqualTo(RvfSource.DAILY_BUILD);
+    assertThat(RvfSource.of(null)).isEqualTo(RvfSource.DAILY_BUILD);
+    assertThat(RvfSource.of("  si_validation  ")).isEqualTo(RvfSource.SI_VALIDATION);
+  }
+
+  // ---- what each source lists ------------------------------------------------------------
+
+  /** One daily and one release run, which is what the server returns in a single list. */
+  private void stubBothKinds() {
+    stubToken();
+    stubRuns(
+        "["
+            + run(DAILY_FILE, "COMPLETE", 9, hoursAgo(5))
+            + ","
+            + run(RELEASE_FILE, "COMPLETE", 3, hoursAgo(50))
+            + "]");
+  }
+
+  @Test
+  void theDailySourceListsOnlyDailyBuilds() {
+    stubBothKinds();
+
+    assertThat(client().listRuns(10, RvfSource.DAILY_BUILD))
+        .extracting(RvfRun::testFileName)
+        .containsExactly(DAILY_FILE);
+  }
+
+  @Test
+  void theProductionSourceListsOnlyReleaseBuilds() {
+    // Previously the page mixed the two, because one list was all it asked for.
+    stubBothKinds();
+
+    assertThat(client().listRuns(10, RvfSource.PRODUCTION_BUILD))
+        .extracting(RvfRun::testFileName)
+        .containsExactly(RELEASE_FILE);
+  }
+
+  private static final Instant NIGHT_1 = Instant.parse("2026-11-20T10:00:00Z");
+  private static final Instant NIGHT_2 = Instant.parse("2026-11-21T10:00:00Z");
+  private static final Instant NIGHT_3 = Instant.parse("2026-11-22T10:00:00Z");
+  private static final Instant NIGHT_4 = Instant.parse("2026-11-23T10:00:00Z");
+
+  /** A daily run with its own id, so several can sit in one list. */
+  private String dailyRun(long runId, String state, Instant finishedAt) {
+    return String.format(
+        "{\"runId\":%d,\"state\":\"%s\",\"storageLocation\":\"loc-%d\",\"testFileName\":\"%s\","
+            + "\"totalTestsRun\":1511,\"totalFailures\":2,\"totalWarnings\":0,\"lastModified\":%d}",
+        runId, state, runId, DAILY_FILE, finishedAt.toEpochMilli());
+  }
+
+  /** A report failing exactly these assertions, in RVF's shape. */
+  private void stubReport(long runId, String... failingUuids) {
+    StringBuilder failed = new StringBuilder();
+    for (String uuid : failingUuids) {
+      if (failed.length() > 0) {
+        failed.append(',');
+      }
+      failed.append("{\"assertionUuid\":\"").append(uuid).append("\",\"failureCount\":1}");
+    }
+    wireMock.stubFor(
+        get(urlPathEqualTo("/result/" + runId))
+            .willReturn(
+                aResponse()
+                    .withHeader("Content-Type", "application/json")
+                    .withBody(
+                        "{\"rvfValidationResult\":{\"TestResult\":{\"assertionsFailed\":["
+                            + failed
+                            + "]}}}")));
+  }
+
+  /** Four nightly runs, newest first, the oldest of which passed both assertions. */
+  private void stubFourNights() {
+    stubRuns(
+        "["
+            + dailyRun(104, "COMPLETE", NIGHT_4)
+            + ","
+            + dailyRun(103, "COMPLETE", NIGHT_3)
+            + ","
+            + dailyRun(102, "COMPLETE", NIGHT_2)
+            + ","
+            + dailyRun(101, "COMPLETE", NIGHT_1)
+            + "]");
+    stubReport(104, "a", "b");
+    stubReport(103, "a", "b");
+    stubReport(102, "a");
+    stubReport(101);
+  }
+
+  @Test
+  void failingSinceCountsBackToTheRunWhereTheFailureStarted() {
+    stubFourNights();
+
+    Map<String, RvfFailingSince> since = client().failingSince("104", 10, RvfSource.DAILY_BUILD);
+
+    assertThat(since.get("a")).isEqualTo(new RvfFailingSince("102", NIGHT_2.toString(), 3, false));
+    assertThat(since.get("b")).isEqualTo(new RvfFailingSince("103", NIGHT_3.toString(), 2, false));
+  }
+
+  @Test
+  void aStreakThatReachesTheDepthIsALowerBound() {
+    stubFourNights();
+
+    RvfFailingSince a = client().failingSince("104", 2, RvfSource.DAILY_BUILD).get("a");
+
+    assertThat(a.runs()).isEqualTo(2);
+    assertThat(a.sinceRunId()).isEqualTo("103");
+    assertThat(a.atLeast()).isTrue();
+  }
+
+  @Test
+  void anUnreadableEarlierReportEndsTheStreakRatherThanBeingSkipped() {
+    // Skipping it would join two separate streaks into one.
+    stubFourNights();
+    wireMock.stubFor(get(urlPathEqualTo("/result/102")).willReturn(aResponse().withStatus(404)));
+
+    RvfFailingSince a = client().failingSince("104", 10, RvfSource.DAILY_BUILD).get("a");
+
+    assertThat(a.runs()).isEqualTo(2);
+    assertThat(a.atLeast()).isTrue();
+  }
+
+  @Test
+  void aRunThatDidNotFinishIsNotCountedInTheStreak() {
+    stubRuns(
+        "["
+            + dailyRun(104, "COMPLETE", NIGHT_4)
+            + ","
+            + dailyRun(103, "RUNNING", NIGHT_3)
+            + ","
+            + dailyRun(102, "COMPLETE", NIGHT_2)
+            + "]");
+    stubReport(104, "a");
+    stubReport(103);
+    stubReport(102, "a");
+
+    RvfFailingSince a = client().failingSince("104", 10, RvfSource.DAILY_BUILD).get("a");
+
+    assertThat(a.runs()).isEqualTo(2);
+    assertThat(a.sinceRunId()).isEqualTo("102");
+  }
+
+  @Test
+  void eachFinishedRunsReportIsReadOnlyOnce() {
+    stubFourNights();
+    RvfBuildStatusClient client = client();
+
+    client.failingSince("104", 10, RvfSource.DAILY_BUILD);
+    client.failingSince("104", 10, RvfSource.DAILY_BUILD);
+
+    wireMock.verify(1, getRequestedFor(urlPathEqualTo("/result/103")));
+  }
+
+  @Test
+  void aRunNotInTheListHasNoHistory() {
+    stubFourNights();
+
+    assertThat(client().failingSince("999", 10, RvfSource.DAILY_BUILD)).isEmpty();
+  }
+
+  @Test
+  void projectValidationHasNoHistoryToCountBack() {
+    assertThat(
+            clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION")
+                .failingSince("1", 10, RvfSource.SI_VALIDATION))
+        .isEmpty();
+  }
+
+  @Test
+  void aSourceThisDeploymentDoesNotOfferListsNothing() {
+    // A stale link rather than a fault, so an empty tab says it better than a failure would.
+    assertThat(
+            clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION")
+                .listRuns(10, RvfSource.DAILY_BUILD))
+        .isEmpty();
   }
 }

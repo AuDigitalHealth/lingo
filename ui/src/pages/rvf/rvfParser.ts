@@ -14,12 +14,15 @@
 /// limitations under the License.
 ///
 
+import dayjs from 'dayjs';
 import {
   RvfAssertion,
+  RvfFailingSince,
   RvfFailureRow,
   RvfInstance,
   RvfReport,
 } from '../../types/rvf';
+import { DATE_FORMAT } from '../../utils/helpers/dateUtils';
 
 /**
  * Reads RVF's own report format.
@@ -212,10 +215,10 @@ export const conceptIdOf = (row: {
  * failure fixed and another appearing overnight, which is the thing worth knowing - and is exactly
  * what a count alone cannot tell you.
  */
-export const compareFailures = (
-  current: { uuid?: string }[],
-  previous: { uuid?: string }[] | undefined,
-): { newlyFailing: Set<string>; fixed: number | undefined } => {
+export const compareFailures = <T extends { uuid?: string }>(
+  current: T[],
+  previous: T[] | undefined,
+): { newlyFailing: Set<string>; fixed: T[] | undefined } => {
   if (!previous) {
     // No earlier run to compare against: nothing is "new", because everything is.
     return { newlyFailing: new Set(), fixed: undefined };
@@ -230,8 +233,29 @@ export const compareFailures = (
         .map(f => f.uuid)
         .filter((uuid): uuid is string => !!uuid && !before.has(uuid)),
     ),
-    fixed: previous.filter(f => f.uuid && !now.has(f.uuid)).length,
+    // The assertions themselves rather than how many of them there are: "5 fixed" prompts the
+    // obvious question, and the answer is only in the previous run's report, which the page has
+    // already fetched. Counting here and fetching again to say which would be wasteful.
+    fixed: previous.filter(f => f.uuid && !now.has(f.uuid)),
   };
+};
+
+/**
+ * "Failing 3 runs · since 20/11/2026" for an assertion that has failed before this run.
+ *
+ * Nothing for one that failed only in this run: the New tag already says that, and "failing 1
+ * run" beside it would say it twice. Where the streak ran past what the server looked at, both
+ * halves are bounds - "10+ runs", "since 18/11/2026 or earlier" - rather than a start date that
+ * is only where the counting stopped.
+ */
+export const failingSinceLabel = (
+  since?: RvfFailingSince,
+): string | undefined => {
+  if (!since || since.runs < 2) return undefined;
+  const runs = `${since.runs}${since.atLeast ? '+' : ''} runs`;
+  if (!since.sinceDate) return `Failing ${runs}`;
+  const date = dayjs(since.sinceDate).format(DATE_FORMAT);
+  return `Failing ${runs} · since ${date}${since.atLeast ? ' or earlier' : ''}`;
 };
 
 /** One concept per line, name then identifier - what goes into a ticket without further tidying. */
@@ -245,3 +269,56 @@ export const affectedConceptsText = (
     })
     .filter(Boolean)
     .join('\n');
+
+/** The sortable columns. Newness is the default order rather than a column, so it is not one. */
+export type SortKey = 'type' | 'assertion' | 'groups' | 'failures';
+
+/**
+ * Orders the findings table.
+ *
+ * <p>With no column chosen, what appeared overnight comes first: that is what a reader acts on,
+ * and a list ordered the way the report happened to arrive buries it. Within each half the larger
+ * failure counts lead, because that is the next question asked.
+ *
+ * <p>Always returns a new array. The findings belong to the report held in the query cache, and
+ * sorting in place would reorder what every other reader of that report sees.
+ */
+export const sortFindings = <
+  T extends {
+    uuid?: string;
+    type?: string;
+    text?: string;
+    failureCount: number;
+  },
+>(
+  findings: T[],
+  sort: { by: SortKey; dir: 'asc' | 'desc' } | undefined,
+  newlyFailing: Set<string>,
+  groupsOf: (finding: T) => string[],
+): T[] => {
+  const sorted = [...findings];
+
+  if (!sort) {
+    return sorted.sort((a, b) => {
+      const aNew = a.uuid !== undefined && newlyFailing.has(a.uuid);
+      const bNew = b.uuid !== undefined && newlyFailing.has(b.uuid);
+      if (aNew !== bNew) return aNew ? -1 : 1;
+      return b.failureCount - a.failureCount;
+    });
+  }
+
+  const direction = sort.dir === 'asc' ? 1 : -1;
+  return sorted.sort((a, b) => {
+    if (sort.by === 'failures') {
+      return (a.failureCount - b.failureCount) * direction;
+    }
+    const text = (x: T) =>
+      sort.by === 'type'
+        ? (x.type ?? '')
+        : sort.by === 'groups'
+          ? groupsOf(x).join(', ')
+          : (x.text ?? '');
+    // Locale compare so 'MRCM' and 'mrcm' sort together rather than by code point.
+    return text(a).localeCompare(text(b)) * direction;
+  });
+};

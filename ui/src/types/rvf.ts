@@ -17,6 +17,17 @@
 import { RvfSeverity } from './applicationConfig.ts';
 
 /** One validation run, as the build list shows it. */
+/**
+ * Which body of runs the page is showing.
+ *
+ * Two dimensions collapsed into one choice, which is how a reader thinks about it: DAILY_BUILD and
+ * PRODUCTION_BUILD are the same NCTS server told apart by the package name, SI_VALIDATION is
+ * a different server.
+ * Which of them a deployment offers is configuration - AMT has all three, an extension validated
+ * only at SNOMED International has the last.
+ */
+export type RvfSource = 'DAILY_BUILD' | 'PRODUCTION_BUILD' | 'SI_VALIDATION';
+
 export interface RvfRun {
   runId: string;
   /** Required alongside the run id to fetch the report - RVF will not answer without it. */
@@ -32,6 +43,22 @@ export interface RvfRun {
   totalFailures?: number;
   totalWarnings?: number;
   severity?: RvfSeverity;
+}
+
+/**
+ * How long one assertion has been failing, counted back from the run being viewed.
+ *
+ * RVF has no history of a failure, so the server reads back through earlier completed runs.
+ */
+export interface RvfFailingSince {
+  /** The earliest run in the unbroken streak. */
+  sinceRunId: string;
+  /** When that run finished, ISO-8601. */
+  sinceDate?: string;
+  /** Consecutive completed runs it has failed in, this one included. */
+  runs: number;
+  /** The streak ran past what was looked at, so it is at least this long. */
+  atLeast: boolean;
 }
 
 export interface RvfCounts {

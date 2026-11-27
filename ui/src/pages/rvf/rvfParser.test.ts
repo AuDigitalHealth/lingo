@@ -19,9 +19,11 @@ import {
   affectedConceptsText,
   compareFailures,
   conceptIdOf,
+  failingSinceLabel,
   groupsForAssertion,
   parseRvfFailures,
   parseRvfReport,
+  sortFindings,
 } from './rvfParser';
 
 /**
@@ -335,8 +337,10 @@ describe('compareFailures', () => {
     expect([...newlyFailing]).toEqual(['bbb']);
   });
 
-  it('finds the failure that has gone', () => {
-    expect(compareFailures([a], [a, b]).fixed).toBe(1);
+  it('finds the failure that has gone, and says which it was', () => {
+    // The assertions, not a count: the page offers them for reading, so losing their identity
+    // here would mean fetching the previous report a second time to get it back.
+    expect(compareFailures([a], [a, b]).fixed).toEqual([b]);
   });
 
   it('spots a swap behind an unchanged total', () => {
@@ -344,7 +348,7 @@ describe('compareFailures', () => {
     const { newlyFailing, fixed } = compareFailures([a, c], [a, b]);
 
     expect([...newlyFailing]).toEqual(['ccc']);
-    expect(fixed).toBe(1);
+    expect(fixed).toEqual([b]);
   });
 
   it('calls nothing new when there is no earlier run', () => {
@@ -359,7 +363,7 @@ describe('compareFailures', () => {
     const { newlyFailing, fixed } = compareFailures([a, b], [a, b]);
 
     expect(newlyFailing.size).toBe(0);
-    expect(fixed).toBe(0);
+    expect(fixed).toEqual([]);
   });
 
   it('ignores assertions carrying no uuid, which cannot be matched', () => {
@@ -411,5 +415,146 @@ describe('affectedConceptsText', () => {
 
   it('copies nothing for no rows', () => {
     expect(affectedConceptsText([])).toBe('');
+  });
+});
+
+describe('sortFindings', () => {
+  const finding = (
+    uuid: string,
+    type: string,
+    text: string,
+    failureCount: number,
+  ) => ({
+    uuid,
+    type,
+    text,
+    failureCount,
+  });
+
+  const big = finding('aaa', 'SQL', 'Zebra assertion', 500);
+  const small = finding('bbb', 'MRCM', 'Apple assertion', 2);
+  const fresh = finding('ccc', 'DROOLS', 'Mango assertion', 1);
+  const all = [big, small, fresh];
+  const noGroups = () => [];
+
+  it('puts what is newly failing first when no column is chosen', () => {
+    // The default, and the reason it is the default: a failure that appeared overnight is the
+    // one acted on, and report order buries it.
+    const sorted = sortFindings(all, undefined, new Set(['ccc']), noGroups);
+    expect(sorted.map(f => f.uuid)).toEqual(['ccc', 'aaa', 'bbb']);
+  });
+
+  it('breaks the default tie on the larger failure count', () => {
+    const sorted = sortFindings(all, undefined, new Set(), noGroups);
+    expect(sorted.map(f => f.failureCount)).toEqual([500, 2, 1]);
+  });
+
+  it('sorts failures numerically, not as text', () => {
+    // '500' sorts before '2' as a string, which would be wrong in both directions.
+    expect(
+      sortFindings(
+        all,
+        { by: 'failures', dir: 'desc' },
+        new Set(),
+        noGroups,
+      ).map(f => f.failureCount),
+    ).toEqual([500, 2, 1]);
+  });
+
+  it('sorts the assertion column by its text, both ways', () => {
+    const asc = sortFindings(
+      all,
+      { by: 'assertion', dir: 'asc' },
+      new Set(),
+      noGroups,
+    );
+    expect(asc.map(f => f.text)).toEqual([
+      'Apple assertion',
+      'Mango assertion',
+      'Zebra assertion',
+    ]);
+    const desc = sortFindings(
+      all,
+      { by: 'assertion', dir: 'desc' },
+      new Set(),
+      noGroups,
+    );
+    expect(desc.map(f => f.text)).toEqual([
+      'Zebra assertion',
+      'Mango assertion',
+      'Apple assertion',
+    ]);
+  });
+
+  it('sorts groups by the resolved names, not by the assertion', () => {
+    const groupsOf = (f: { uuid?: string }) =>
+      f.uuid === 'aaa' ? ['zeta'] : f.uuid === 'bbb' ? ['alpha'] : ['mid'];
+    const sorted = sortFindings(
+      all,
+      { by: 'groups', dir: 'asc' },
+      new Set(),
+      groupsOf,
+    );
+    expect(sorted.map(f => f.uuid)).toEqual(['bbb', 'ccc', 'aaa']);
+  });
+
+  it('never reorders the array it was given', () => {
+    // The findings belong to the cached report; sorting in place would reorder it for everyone.
+    const original = [...all];
+    sortFindings(all, { by: 'assertion', dir: 'asc' }, new Set(), noGroups);
+    expect(all).toEqual(original);
+  });
+
+  it('treats a finding with no uuid as not new rather than throwing', () => {
+    const anonymous = { type: 'SQL', text: 'x', failureCount: 1 };
+    expect(() =>
+      sortFindings([anonymous], undefined, new Set(['ccc']), noGroups),
+    ).not.toThrow();
+  });
+});
+
+describe('failingSinceLabel', () => {
+  // 02:00 UTC is midday in Brisbane, so the calendar day is the same wherever the test runs.
+  const since = '2026-11-20T02:00:00Z';
+
+  it('gives the run count and the day the streak began', () => {
+    expect(
+      failingSinceLabel({
+        sinceRunId: '102',
+        sinceDate: since,
+        runs: 3,
+        atLeast: false,
+      }),
+    ).toBe('Failing 3 runs · since 20/11/2026');
+  });
+
+  it('says nothing for a failure that is new in this run', () => {
+    // The New tag already says it; a second chip saying "1 run" would repeat it.
+    expect(
+      failingSinceLabel({
+        sinceRunId: '104',
+        sinceDate: since,
+        runs: 1,
+        atLeast: false,
+      }),
+    ).toBeUndefined();
+    expect(failingSinceLabel(undefined)).toBeUndefined();
+  });
+
+  it('marks both halves as bounds when the streak ran past what was read', () => {
+    expect(
+      failingSinceLabel({
+        sinceRunId: '95',
+        sinceDate: since,
+        runs: 10,
+        atLeast: true,
+      }),
+    ).toBe('Failing 10+ runs · since 20/11/2026 or earlier');
+  });
+
+  it('falls back to the count alone when the run has no finish time', () => {
+    expect(
+      failingSinceLabel({ sinceRunId: '102', runs: 4, atLeast: false }),
+    ).toBe('Failing 4 runs');
   });
 });

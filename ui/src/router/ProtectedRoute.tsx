@@ -26,7 +26,13 @@ function ProtectedRoute({ children }: Props) {
   // redirects to it as soon as the login check answers; when that is before
   // the app config, this page has already rendered with the user known, and if
   // it had not been recorded the user was sent to My Tasks instead.
-  rememberAttemptedRoute(location.pathname);
+  // The query string too, not just the path. On a cold load `user.login` is still null, so this
+  // component redirects to "/" before the authorisation check has answered - even for a signed-in
+  // user, who sees only a spinner rather than a login screen. The address asked for is gone by
+  // then, and what is replayed afterwards is whatever was recorded here. Recording the path alone
+  // meant any page keeping its state in the query - which build Release Validation is showing, a
+  // filtered backlog - could not be linked to: the link always opened that page's default.
+  rememberAttemptedRoute(`${location.pathname}${location.search}`);
 
   if (!user.login) {
     return <Navigate to="/" replace />;

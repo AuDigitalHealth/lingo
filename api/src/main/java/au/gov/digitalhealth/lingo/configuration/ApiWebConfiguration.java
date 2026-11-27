@@ -163,15 +163,22 @@ public class ApiWebConfiguration {
   }
 
   /**
-   * Client for the fallback RVF server - SNOMED International's, which takes the IMS cookie the
-   * other clients here already carry. Used when the primary is not configured or does not answer.
+   * Client for SNOMED International's RVF, which takes the IMS cookie the other clients here
+   * already carry. Not a fallback any more: SI_VALIDATION is a source in its own right, and a
+   * deployment can offer only that one.
+   *
+   * <p>The old {@code ihtsdo.rvf.fallback.api.url} is still read, so a deployment configured before
+   * the rename keeps working. This has to match the key {@code RvfBuildStatusClient} reads exactly:
+   * when the two disagreed, the client reported the source as configured - so the page offered the
+   * tab and the Authoring Platform supplied the run - while this bean was built with an empty base
+   * URL, so every report fetched from that server failed.
    */
   @Bean
-  public WebClient rvfFallbackApiClient(
-      @Value("${ihtsdo.rvf.fallback.api.url:}") String rvfFallbackApiUrl,
+  public WebClient rvfSiApiClient(
+      @Value("${ihtsdo.rvf.si.api.url:${ihtsdo.rvf.fallback.api.url:}}") String rvfSiApiUrl,
       WebClient.Builder webClientBuilder) {
     return webClientBuilder
-        .baseUrl(rvfFallbackApiUrl)
+        .baseUrl(rvfSiApiUrl)
         .defaultHeader(HttpHeaders.CONTENT_TYPE, MediaType.APPLICATION_JSON_VALUE)
         .filter(authHelper.addImsAuthCookie)
         // Reports here are the same size as on the primary; see the note above.

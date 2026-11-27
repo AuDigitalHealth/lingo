@@ -17,7 +17,6 @@ package au.gov.digitalhealth.lingo.controllers;
 
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
-import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -27,11 +26,14 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import au.gov.digitalhealth.lingo.service.RvfBuildStatusClient;
+import au.gov.digitalhealth.lingo.service.RvfFailingSince;
 import au.gov.digitalhealth.lingo.service.RvfRun;
+import au.gov.digitalhealth.lingo.service.RvfSource;
 import au.gov.digitalhealth.lingo.service.ServiceStatus.Severity;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -74,7 +76,7 @@ class RvfControllerTest {
 
   @Test
   void listsRuns() throws Exception {
-    when(client.listRuns(anyInt())).thenReturn(List.of(run()));
+    when(client.listRuns(anyInt(), any())).thenReturn(List.of(run()));
 
     mockMvc
         .perform(get("/api/rvf/runs").param("limit", "5"))
@@ -83,12 +85,12 @@ class RvfControllerTest {
         .andExpect(jsonPath("$[0].kind").value("DAILY"))
         .andExpect(jsonPath("$[0].totalFailures").value(8));
 
-    verify(client).listRuns(5);
+    verify(client).listRuns(5, RvfSource.DAILY_BUILD);
   }
 
   @Test
   void anUnconfiguredDeploymentListsNoRuns() throws Exception {
-    when(client.listRuns(anyInt())).thenReturn(List.of());
+    when(client.listRuns(anyInt(), any())).thenReturn(List.of());
 
     mockMvc
         .perform(get("/api/rvf/runs"))
@@ -100,7 +102,7 @@ class RvfControllerTest {
   void passesTheReportThroughUntouched() throws Exception {
     // The point of the endpoint: what RVF said, not a reshaping of it.
     String raw = "{\"status\":\"COMPLETE\",\"rvfValidationResult\":{\"TestResult\":{}}}";
-    when(client.getReport("1795119535906", "ncts-20261130")).thenReturn(raw);
+    when(client.getReport("1795119535906", "ncts-20261130", RvfSource.DAILY_BUILD)).thenReturn(raw);
 
     mockMvc
         .perform(
@@ -111,7 +113,7 @@ class RvfControllerTest {
 
   @Test
   void aReportThatCouldNotBeReadIsNotFoundRatherThanEmpty() throws Exception {
-    when(client.getReport(any(), any())).thenReturn(null);
+    when(client.getReport(any(), any(), any())).thenReturn(null);
 
     mockMvc
         .perform(get("/api/rvf/runs/1/report").param("storageLocation", "x"))
@@ -127,7 +129,7 @@ class RvfControllerTest {
 
   @Test
   void passesFailingRowsThrough() throws Exception {
-    when(client.getFailuresRaw("1", "loc", "assert-1"))
+    when(client.getFailuresRaw("1", "loc", "assert-1", RvfSource.DAILY_BUILD))
         .thenReturn("[{\"componentId\":\"733354000\"}]");
 
     mockMvc
@@ -141,19 +143,19 @@ class RvfControllerTest {
 
   @Test
   void failingRowsForAWholeRunNeedNoAssertion() throws Exception {
-    when(client.getFailuresRaw("1", "loc", null)).thenReturn("[]");
+    when(client.getFailuresRaw("1", "loc", null, RvfSource.DAILY_BUILD)).thenReturn("[]");
 
     mockMvc
         .perform(get("/api/rvf/runs/1/failures").param("storageLocation", "loc"))
         .andExpect(status().isOk());
 
-    verify(client).getFailuresRaw("1", "loc", null);
+    verify(client).getFailuresRaw("1", "loc", null, RvfSource.DAILY_BUILD);
   }
 
   @Test
   void offersTheCsvAsADownloadNamedForItsRun() throws Exception {
-    when(client.getFailuresCsv("1", "loc", "assert-1"))
-        .thenReturn("componentId\n733354000\n".getBytes(StandardCharsets.UTF_8));
+    when(client.getFailuresCsv("1", "loc", "assert-1", RvfSource.DAILY_BUILD))
+        .thenReturn(Optional.of("componentId\n733354000\n".getBytes(StandardCharsets.UTF_8)));
 
     mockMvc
         .perform(
@@ -172,7 +174,7 @@ class RvfControllerTest {
 
   @Test
   void aCsvThatCouldNotBeBuiltIsNotFound() throws Exception {
-    when(client.getFailuresCsv(any(), any(), any())).thenReturn(null);
+    when(client.getFailuresCsv(any(), any(), any(), any())).thenReturn(Optional.empty());
 
     mockMvc
         .perform(get("/api/rvf/runs/1/failures.csv").param("storageLocation", "loc"))
@@ -235,10 +237,23 @@ class RvfControllerTest {
 
   @Test
   void theRunLimitDefaultsWhenNotGiven() throws Exception {
-    when(client.listRuns(anyInt())).thenReturn(List.of());
+    when(client.listRuns(anyInt(), any())).thenReturn(List.of());
 
     mockMvc.perform(get("/api/rvf/runs")).andExpect(status().isOk());
 
-    verify(client).listRuns(eq(20));
+    verify(client).listRuns(20, RvfSource.DAILY_BUILD);
+  }
+
+  @Test
+  void failingSinceIsKeyedByAssertionAndDefaultsToTenRuns() throws Exception {
+    when(client.failingSince("104", 10, RvfSource.PRODUCTION_BUILD))
+        .thenReturn(Map.of("a", new RvfFailingSince("102", "2026-11-21T10:00:00Z", 3, false)));
+
+    mockMvc
+        .perform(get("/api/rvf/runs/104/failing-since").param("source", "PRODUCTION_BUILD"))
+        .andExpect(status().isOk())
+        .andExpect(jsonPath("$.a.sinceRunId").value("102"))
+        .andExpect(jsonPath("$.a.runs").value(3))
+        .andExpect(jsonPath("$.a.atLeast").value(false));
   }
 }

@@ -574,6 +574,17 @@ jobs:
             uinode | "$(Agent.OS)"
           path: $(Build.SourcesDirectory)/ui/node
 
+      # The restored dir can carry the plugin's ui/node/pnpm symlink in a state it
+      # treats as missing (e.g. dangling once restored). It then tries to create it
+      # again and fails with "Could not create symbolic link for pnpm executable".
+      # Remove just that link so the plugin recreates it; node and pnpm stay cached.
+      - script: |
+          if [ -L "$(Build.SourcesDirectory)/ui/node/pnpm" ] || [ -e "$(Build.SourcesDirectory)/ui/node/pnpm" ]; then
+            echo "Removing restored ui/node/pnpm so frontend-maven-plugin can recreate it"
+            rm -f "$(Build.SourcesDirectory)/ui/node/pnpm"
+          fi
+        displayName: 'Drop cached pnpm symlink'
+
       # Cache the resolved node_modules so a frozen install only re-links on a
       # lockfile change. The pnpm store cache avoids downloads but not the linking
       # of ~1200 packages; keying on the lockfile makes this exact and safe.

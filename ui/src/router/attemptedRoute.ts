@@ -16,6 +16,11 @@
 
 // The last page of the app the user was on or asked for, so the login flow
 // can take them (back) there. ProtectedRoute records it on every render.
+//
+// Recorded with its query string, because for some pages that is the page: a Release Validation
+// link names which build to open. This is replayed on every cold load, not only after a real
+// login - the authorisation check has not answered on the first render, so even a signed-in user
+// is bounced through "/" and brought back here - so dropping the query broke every shared link.
 
 const KEY = 'attemptedRoute';
 export const DEFAULT_ROUTE = '/dashboard/tasks';

@@ -15,7 +15,7 @@
 ///
 
 import { api } from './api.ts';
-import { RvfRun } from '../types/rvf.ts';
+import { RvfFailingSince, RvfRun, RvfSource } from '../types/rvf.ts';
 
 /**
  * Release validation runs and reports.
@@ -24,15 +24,29 @@ import { RvfRun } from '../types/rvf.ts';
  * that never leaves the server, and the report is parsed down on the way through.
  */
 const RvfService = {
-  async getRuns(limit = 20): Promise<RvfRun[]> {
-    const response = await api.get(`/api/rvf/runs`, { params: { limit } });
+  /** Which sources this deployment offers, in the order to present them. */
+  async getSources(): Promise<RvfSource[]> {
+    const response = await api.get(`/api/rvf/sources`);
+    return response.data as RvfSource[];
+  },
+
+  async getRuns(limit = 20, source?: RvfSource): Promise<RvfRun[]> {
+    const response = await api.get(`/api/rvf/runs`, {
+      params: { limit, source },
+    });
     return response.data as RvfRun[];
   },
 
   /** The report exactly as RVF returns it; parsing is in rvfParser. */
-  async getReport(runId: string, storageLocation: string): Promise<unknown> {
+  async getReport(
+    runId: string,
+    storageLocation: string,
+    source?: RvfSource,
+  ): Promise<unknown> {
+    // The source names the server. A deployment can have both configured, and the same run id
+    // asked of the wrong one is a 404 at best.
     const response = await api.get(`/api/rvf/runs/${runId}/report`, {
-      params: { storageLocation },
+      params: { storageLocation, source },
     });
     return response.data;
   },
@@ -42,11 +56,28 @@ const RvfService = {
     runId: string,
     storageLocation: string,
     assertionId?: string,
+    source?: RvfSource,
   ): Promise<unknown> {
     const response = await api.get(`/api/rvf/runs/${runId}/failures`, {
-      params: { storageLocation, assertionId },
+      params: { storageLocation, assertionId, source },
     });
     return response.data;
+  },
+
+  /**
+   * How long each assertion failing in a run has been failing, keyed by assertion UUID.
+   *
+   * Separate from the report because the first answer for a build can take several report reads
+   * on the server, and the findings should not wait on it.
+   */
+  async getFailingSince(
+    runId: string,
+    source?: RvfSource,
+  ): Promise<Record<string, RvfFailingSince>> {
+    const response = await api.get(`/api/rvf/runs/${runId}/failing-since`, {
+      params: { source },
+    });
+    return response.data as Record<string, RvfFailingSince>;
   },
 
   /**
@@ -84,9 +115,11 @@ const RvfService = {
     runId: string,
     storageLocation: string,
     assertionId?: string,
+    source?: RvfSource,
   ): string {
     const params = new URLSearchParams({ storageLocation });
     if (assertionId) params.set('assertionId', assertionId);
+    if (source) params.set('source', source);
     return `/api/rvf/runs/${runId}/failures.csv?${params.toString()}`;
   },
 };
