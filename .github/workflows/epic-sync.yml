@@ -1,7 +1,8 @@
 name: Epic sync
 
 # Keeps `EPIC: <area>` labels and Epic sub-issue links in step.
-# Policy: PO decision 2026-05-22, recorded in .github/backlog-conventions.md.
+# Policy: PO decision 2026-05-22, recorded in .github/backlog-conventions.md
+# (added by PR #2091).
 #
 # 1. Live, on label changes (job `label-to-parent`):
 #    - Adding `EPIC: X` makes the issue a sub-issue of the open Epic that
@@ -16,7 +17,12 @@ name: Epic sync
 #    GitHub Actions has no trigger for sub-issue changes, so a parent added or
 #    removed in the UI is picked up here. The sub-issue link wins:
 #    - a sub-issue of an Epic gets that Epic's label and loses other `EPIC:` labels;
-#    - an issue with an `EPIC:` label but no parent loses the label.
+#    - an issue with no parent loses an `EPIC:` label only when exactly one open
+#      Epic carries that label. Labels with no Epic yet, or with a closed or
+#      ambiguous Epic, are kept and logged.
+#    Because the link wins, a failed or cancelled `unlabeled` run leaves the
+#    issue under its Epic, and the next reconcile puts the label back. This is
+#    expected: remove the parent link as well to take an issue out of an Epic.
 #    Run it by hand (Actions > Epic sync > Run workflow) with dry_run, the
 #    default, to list what it would change without changing anything.
 #
@@ -237,7 +243,15 @@ jobs:
               if (i.issueType?.name === 'Epic') continue;
               const labels = epicLabelsOf(i);
               if (!i.parent) {
-                for (const label of labels) changes.push({ number: i.number, op: 'remove', label, why: 'it has no parent' });
+                for (const label of labels) {
+                  // Only remove a label that an open Epic owns. A label with no Epic yet,
+                  // or whose Epic is closed or ambiguous, may be intended: keep it.
+                  if ((epicsByLabel.get(label) ?? []).length === 1) {
+                    changes.push({ number: i.number, op: 'remove', label, why: 'it has no parent' });
+                  } else {
+                    core.notice(`#${i.number} has '${label}' and no parent, but no single open Epic carries that label; keeping it.`);
+                  }
+                }
                 continue;
               }
               // Parent is not an Epic (e.g. Epic > Feature > Task), or is a closed,
