@@ -14,11 +14,13 @@ Last confirmed: 2026-11-30
 
 ## Epics
 
-- Mechanism: both labels and sub-issues. The `epic-sync` workflow keeps them in step:
-  adding an `EPIC: <area>` label links the issue under the open Epic with that label,
-  and adding a parent copies the parent's `EPIC:` label to the child.
-- Source of truth when they disagree: the sub-issue link (the most recent change wins in
-  the workflow; when grooming, fix the label to match the parent).
+- Mechanism: both labels and sub-issues. The `epic-sync` workflow keeps them in step.
+  Straight away: adding an `EPIC: <area>` label links the issue under the open Epic with
+  that label, and removing it unlinks the issue. Nightly: a sub-issue of an Epic gets
+  the Epic's label, and an issue with no parent loses an `EPIC:` label that an open Epic
+  owns. Labels with no Epic yet are kept.
+- Source of truth when they disagree: the sub-issue link (the nightly reconcile applies
+  this; when grooming, fix the label to match the parent).
 - Epic labels: `EPIC: <area>` (for example `EPIC: Authoring assistance`).
 - An epic issue is identified by: issue type `Epic`, plus an `EPIC: <area>` label and an
   `EPIC: ` title prefix. Keep the label and title prefix even though the type is set:
