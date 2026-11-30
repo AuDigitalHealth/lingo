@@ -1,159 +1,284 @@
 name: Epic sync
 
-# Keeps `EPIC: <area>` labels and sub-issue/parent links in sync.
+# Keeps `EPIC: <area>` labels and Epic sub-issue links in step.
+# Policy: PO decision 2026-05-22, recorded in .github/backlog-conventions.md.
 #
-# Policy (per PO decision 2026-05-22):
-#  - Adding an `EPIC: X` label links the issue as a sub-issue of the open
-#    Epic-typed issue carrying that same label. Last write wins: if the
-#    issue is already in another Epic, it is moved (unlinked from old,
-#    old EPIC label removed, linked to new).
-#  - Removing an `EPIC: X` label unlinks the issue from that Epic.
-#  - Adding/removing a sub-issue relationship mirrors the label state on
-#    the child (copy parent's `EPIC: *` label, or remove it).
-#  - The Epic itself never becomes its own sub-issue.
+# 1. Live, on label changes (job `label-to-parent`):
+#    - Adding `EPIC: X` makes the issue a sub-issue of the open Epic that
+#      carries `EPIC: X`. Last write wins: an issue under another Epic is moved
+#      there, and its other `EPIC:` labels are removed.
+#    - Removing `EPIC: X` unlinks the issue from that Epic.
+#    - An issue whose parent is not an Epic (for example Epic > Feature > Task)
+#      stays under that parent. If the Epic is not one of its ancestors, the run
+#      logs a warning and changes nothing.
+#
+# 2. Nightly, or run by hand (job `reconcile`):
+#    GitHub Actions has no trigger for sub-issue changes, so a parent added or
+#    removed in the UI is picked up here. The sub-issue link wins:
+#    - a sub-issue of an Epic gets that Epic's label and loses other `EPIC:` labels;
+#    - an issue with an `EPIC:` label but no parent loses the label.
+#    Run it by hand (Actions > Epic sync > Run workflow) with dry_run, the
+#    default, to list what it would change without changing anything.
+#
+# Loop safety: every write uses GITHUB_TOKEN. Events caused by GITHUB_TOKEN do
+# not start new workflow runs, so the label and parent changes made here never
+# trigger this workflow again. Do not switch to a PAT or GitHub App token:
+# the workflow would then trigger itself.
+#
+# `issues` and `schedule` events only run the copy of this file on the default
+# branch, so changes here take effect only after they are merged.
 
 on:
   issues:
     types: [labeled, unlabeled]
-  sub_issues:
-    types: [parent_issue_added, parent_issue_removed]
+  schedule:
+    - cron: '23 2 * * *' # daily, 02:23 UTC
+  workflow_dispatch:
+    inputs:
+      dry_run:
+        description: 'List the changes without making them'
+        type: boolean
+        default: true
 
 permissions:
   issues: write
   contents: read
 
 jobs:
-  # Direction A: label change -> parent change
   label-to-parent:
-    if: github.event_name == 'issues' && startsWith(github.event.label.name, 'EPIC: ')
+    # Quoted: an unquoted ': ' inside 'EPIC: ' is invalid YAML.
+    if: "github.event_name == 'issues' && startsWith(github.event.label.name, 'EPIC: ')"
     runs-on: ubuntu-latest
+    # One run at a time per issue. GitHub keeps only the newest pending run in a
+    # group and cancels older pending ones, so the script re-reads the issue's
+    # current labels instead of trusting the event alone.
+    concurrency:
+      group: epic-sync-issue-${{ github.event.issue.number }}
+      cancel-in-progress: false
     steps:
       - name: Sync parent from label
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          OWNER: ${{ github.repository_owner }}
-          ISSUE_NUMBER: ${{ github.event.issue.number }}
-          ISSUE_NODE_ID: ${{ github.event.issue.node_id }}
-          LABEL_NAME: ${{ github.event.label.name }}
-          ACTION: ${{ github.event.action }}
-        run: |
-          set -euo pipefail
-          REPO_NAME="${REPO#*/}"
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const EPIC_PREFIX = 'EPIC: ';
+            const { owner, repo } = context.repo;
+            const action = context.payload.action;
+            const labelName = context.payload.label.name;
+            const number = context.payload.issue.number;
 
-          # Skip if the issue is itself an Epic - never self-parent.
-          ISSUE_TYPE=$(gh api graphql \
-            -f query='query($owner:String!,$name:String!,$num:Int!){repository(owner:$owner,name:$name){issue(number:$num){issueType{name}}}}' \
-            -f owner="$OWNER" -f name="$REPO_NAME" -F num="$ISSUE_NUMBER" \
-            --jq '.data.repository.issue.issueType.name // ""')
-          if [ "$ISSUE_TYPE" = "Epic" ]; then
-            echo "Issue #$ISSUE_NUMBER is itself an Epic; skipping."
-            exit 0
-          fi
+            // Parent chain, 6 levels deep, to find an Epic among the ancestors.
+            const parentFields = (depth) => depth === 0 ? '' :
+              `parent { id number issueType { name } repository { nameWithOwner } ${parentFields(depth - 1)} }`;
 
-          # Locate the open Epic that carries this label.
-          EPIC_NUM=$(gh issue list -R "$REPO" --state open --label "$LABEL_NAME" \
-            --search "type:Epic" --limit 5 --json number --jq '.[0].number // empty')
-          if [ -z "$EPIC_NUM" ]; then
-            echo "No open Epic carries label '$LABEL_NAME'; skipping."
-            exit 0
-          fi
-          EPIC_NODE=$(gh issue view "$EPIC_NUM" -R "$REPO" --json id --jq .id)
-          echo "Label '$LABEL_NAME' maps to Epic #$EPIC_NUM."
+            const { repository } = await github.graphql(
+              `query($owner: String!, $repo: String!, $num: Int!) {
+                repository(owner: $owner, name: $repo) {
+                  issue(number: $num) {
+                    id
+                    issueType { name }
+                    labels(first: 50) { nodes { name } }
+                    ${parentFields(6)}
+                  }
+                }
+              }`,
+              { owner, repo, num: number });
+            const issue = repository.issue;
+            const currentLabels = issue.labels.nodes.map((l) => l.name);
+            const parent = issue.parent;
 
-          # Read current parent (if any) for this issue.
-          CURRENT_PARENT_NUM=$(gh api graphql \
-            -f query='query($id:ID!){node(id:$id){...on Issue{parent{number}}}}' \
-            -f id="$ISSUE_NODE_ID" \
-            --jq '.data.node.parent.number // empty')
+            if (issue.issueType?.name === 'Epic') {
+              core.info(`#${number} is itself an Epic; nothing to do.`);
+              return;
+            }
 
-          if [ "$ACTION" = "labeled" ]; then
-            if [ "$CURRENT_PARENT_NUM" = "$EPIC_NUM" ]; then
-              echo "Already a sub-issue of #$EPIC_NUM; no change."
-              exit 0
-            fi
+            // Find the one open Epic that carries this label.
+            const { search } = await github.graphql(
+              `query($q: String!) {
+                search(query: $q, type: ISSUE, first: 10) {
+                  nodes { ... on Issue { id number issueType { name } labels(first: 50) { nodes { name } } } }
+                }
+              }`,
+              { q: `repo:${owner}/${repo} is:issue is:open type:Epic label:"${labelName}"` });
+            const epics = search.nodes.filter((n) =>
+              n.issueType?.name === 'Epic' && n.labels.nodes.some((l) => l.name === labelName));
+            if (epics.length === 0) {
+              core.notice(`No open Epic carries '${labelName}'; nothing to do.`);
+              return;
+            }
+            if (epics.length > 1) {
+              core.setFailed(`More than one open Epic carries '${labelName}' ` +
+                `(${epics.map((e) => '#' + e.number).join(', ')}). Each Epic needs its own label.`);
+              return;
+            }
+            const epic = epics[0];
 
-            # If the issue currently sits under a different Epic, move it.
-            if [ -n "$CURRENT_PARENT_NUM" ]; then
-              CURRENT_PARENT_NODE=$(gh issue view "$CURRENT_PARENT_NUM" -R "$REPO" --json id --jq .id)
-              OLD_EPIC_LABEL=$(gh issue view "$CURRENT_PARENT_NUM" -R "$REPO" --json labels \
-                --jq '[.labels[].name | select(startswith("EPIC: "))][0] // empty')
-              echo "Moving from Epic #$CURRENT_PARENT_NUM (label: '$OLD_EPIC_LABEL') to #$EPIC_NUM."
+            const removeLabel = async (name) => {
+              try {
+                await github.rest.issues.removeLabel({ owner, repo, issue_number: number, name });
+                core.info(`Removed '${name}' from #${number}.`);
+              } catch (err) {
+                core.warning(`Could not remove '${name}' from #${number}: ${err.message}`);
+              }
+            };
 
-              gh api graphql \
-                -f query='mutation($parent:ID!,$sub:ID!){removeSubIssue(input:{issueId:$parent,subIssueId:$sub}){issue{id}}}' \
-                -f parent="$CURRENT_PARENT_NODE" -f sub="$ISSUE_NODE_ID" > /dev/null
+            if (action === 'labeled') {
+              if (!currentLabels.includes(labelName)) {
+                core.info(`'${labelName}' is no longer on #${number}; a later run handles the current state.`);
+                return;
+              }
+              const otherEpicLabels = currentLabels.filter((l) => l.startsWith(EPIC_PREFIX) && l !== labelName);
 
-              if [ -n "$OLD_EPIC_LABEL" ] && [ "$OLD_EPIC_LABEL" != "$LABEL_NAME" ]; then
-                gh issue edit "$ISSUE_NUMBER" -R "$REPO" --remove-label "$OLD_EPIC_LABEL" > /dev/null || true
-              fi
-            fi
+              if (parent && parent.id === epic.id) {
+                core.info(`#${number} is already a sub-issue of Epic #${epic.number}.`);
+              } else if (parent && parent.issueType?.name !== 'Epic') {
+                let ancestor = parent.parent;
+                while (ancestor && ancestor.id !== epic.id) ancestor = ancestor.parent;
+                if (!ancestor) {
+                  core.warning(`#${number} is a sub-issue of ${parent.repository.nameWithOwner}#${parent.number}, ` +
+                    `which is not an Epic. Leaving it there. Move it under Epic #${epic.number} by hand if that is intended.`);
+                  return;
+                }
+                core.info(`#${number} is already under Epic #${epic.number} through #${parent.number}; leaving it there.`);
+              } else {
+                // replaceParent moves the issue in one call, so it is never left without a parent.
+                await github.graphql(
+                  `mutation($parent: ID!, $child: ID!) {
+                    addSubIssue(input: { issueId: $parent, subIssueId: $child, replaceParent: true }) { issue { number } }
+                  }`,
+                  { parent: epic.id, child: issue.id });
+                core.info(parent
+                  ? `Moved #${number} from ${parent.repository.nameWithOwner}#${parent.number} to Epic #${epic.number}.`
+                  : `Linked #${number} as a sub-issue of Epic #${epic.number}.`);
+              }
 
-            gh api graphql \
-              -f query='mutation($parent:ID!,$sub:ID!){addSubIssue(input:{issueId:$parent,subIssueId:$sub}){subIssue{id}}}' \
-              -f parent="$EPIC_NODE" -f sub="$ISSUE_NODE_ID" > /dev/null
-            echo "Linked #$ISSUE_NUMBER as sub-issue of #$EPIC_NUM."
+              for (const name of otherEpicLabels) await removeLabel(name);
 
-          elif [ "$ACTION" = "unlabeled" ]; then
-            if [ "$CURRENT_PARENT_NUM" = "$EPIC_NUM" ]; then
-              gh api graphql \
-                -f query='mutation($parent:ID!,$sub:ID!){removeSubIssue(input:{issueId:$parent,subIssueId:$sub}){issue{id}}}' \
-                -f parent="$EPIC_NODE" -f sub="$ISSUE_NODE_ID" > /dev/null
-              echo "Unlinked #$ISSUE_NUMBER from Epic #$EPIC_NUM."
-            else
-              echo "Issue is not currently a sub-issue of #$EPIC_NUM; nothing to unlink."
-            fi
-          fi
+            } else if (action === 'unlabeled') {
+              if (currentLabels.includes(labelName)) {
+                core.info(`'${labelName}' is back on #${number}; nothing to do.`);
+                return;
+              }
+              if (parent && parent.id === epic.id) {
+                await github.graphql(
+                  `mutation($parent: ID!, $child: ID!) {
+                    removeSubIssue(input: { issueId: $parent, subIssueId: $child }) { issue { number } }
+                  }`,
+                  { parent: epic.id, child: issue.id });
+                core.info(`Unlinked #${number} from Epic #${epic.number}.`);
+              } else {
+                core.info(`#${number} is not a sub-issue of Epic #${epic.number}; nothing to unlink.`);
+              }
+            }
 
-  # Direction B: parent change -> label change
-  parent-to-label:
-    if: github.event_name == 'sub_issues'
+  reconcile:
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
     runs-on: ubuntu-latest
+    concurrency:
+      group: epic-sync-reconcile
+      cancel-in-progress: false
     steps:
-      - name: Sync label from parent
-        env:
-          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
-          REPO: ${{ github.repository }}
-          ACTION: ${{ github.event.action }}
-          # When parent is added/removed, the *sub* issue is github.event.sub_issue
-          # and the parent is github.event.parent_issue. Names vary by event.
-          SUB_NUMBER: ${{ github.event.sub_issue.number || github.event.issue.number }}
-          PARENT_NUMBER: ${{ github.event.parent_issue.number }}
-        run: |
-          set -euo pipefail
+      - name: Sync labels from parents
+        uses: actions/github-script@v7
+        with:
+          script: |
+            const EPIC_PREFIX = 'EPIC: ';
+            const { owner, repo } = context.repo;
+            // Scheduled runs make changes. Manual runs are a dry run unless dry_run is unticked.
+            const dryRun = context.eventName === 'workflow_dispatch' &&
+              String(context.payload.inputs?.dry_run) !== 'false';
 
-          if [ -z "${SUB_NUMBER:-}" ]; then
-            echo "Could not determine sub-issue number from payload; skipping."
-            exit 0
-          fi
+            // Read every open issue once.
+            const issues = [];
+            let cursor = null;
+            do {
+              const { repository } = await github.graphql(
+                `query($owner: String!, $repo: String!, $cursor: String) {
+                  repository(owner: $owner, name: $repo) {
+                    issues(states: OPEN, first: 100, after: $cursor) {
+                      pageInfo { hasNextPage endCursor }
+                      nodes {
+                        id number
+                        issueType { name }
+                        labels(first: 50) { nodes { name } }
+                        parent { id number issueType { name } }
+                      }
+                    }
+                  }
+                }`,
+                { owner, repo, cursor });
+              issues.push(...repository.issues.nodes);
+              cursor = repository.issues.pageInfo.hasNextPage ? repository.issues.pageInfo.endCursor : null;
+            } while (cursor);
 
-          if [ "$ACTION" = "parent_issue_added" ]; then
-            if [ -z "${PARENT_NUMBER:-}" ]; then
-              echo "Parent number missing from payload; skipping."
-              exit 0
-            fi
-            # Copy each `EPIC: *` label from parent onto the sub-issue.
-            PARENT_EPIC_LABEL=$(gh issue view "$PARENT_NUMBER" -R "$REPO" --json labels \
-              --jq '[.labels[].name | select(startswith("EPIC: "))][0] // empty')
-            if [ -z "$PARENT_EPIC_LABEL" ]; then
-              echo "Parent #$PARENT_NUMBER has no EPIC: label; skipping."
-              exit 0
-            fi
-            # Remove any other EPIC: labels first, then apply the parent's.
-            for existing in $(gh issue view "$SUB_NUMBER" -R "$REPO" --json labels \
-              --jq '.labels[].name | select(startswith("EPIC: "))'); do
-              if [ "$existing" != "$PARENT_EPIC_LABEL" ]; then
-                gh issue edit "$SUB_NUMBER" -R "$REPO" --remove-label "$existing" > /dev/null || true
-              fi
-            done
-            gh issue edit "$SUB_NUMBER" -R "$REPO" --add-label "$PARENT_EPIC_LABEL" > /dev/null
-            echo "Applied '$PARENT_EPIC_LABEL' to #$SUB_NUMBER from parent #$PARENT_NUMBER."
+            const epicLabelsOf = (i) => i.labels.nodes.map((l) => l.name).filter((n) => n.startsWith(EPIC_PREFIX));
 
-          elif [ "$ACTION" = "parent_issue_removed" ]; then
-            # Remove any EPIC: label from the sub-issue (symmetry).
-            for existing in $(gh issue view "$SUB_NUMBER" -R "$REPO" --json labels \
-              --jq '.labels[].name | select(startswith("EPIC: "))'); do
-              gh issue edit "$SUB_NUMBER" -R "$REPO" --remove-label "$existing" > /dev/null || true
-              echo "Removed '$existing' from #$SUB_NUMBER (parent unlinked)."
-            done
-          fi
+            // Map each open Epic to its single EPIC label. Skip Epics with 0 or several
+            // labels, and labels carried by more than one Epic.
+            const epicById = new Map();
+            const epicsByLabel = new Map();
+            for (const i of issues.filter((x) => x.issueType?.name === 'Epic')) {
+              const labels = epicLabelsOf(i);
+              if (labels.length !== 1) {
+                core.warning(`Epic #${i.number} has ${labels.length} EPIC: labels (it needs exactly 1); its sub-issues are skipped.`);
+                continue;
+              }
+              epicById.set(i.id, { number: i.number, label: labels[0] });
+              epicsByLabel.set(labels[0], [...(epicsByLabel.get(labels[0]) ?? []), i]);
+            }
+            for (const [label, owners] of epicsByLabel) {
+              if (owners.length > 1) {
+                core.warning(`'${label}' is on more than one open Epic (${owners.map((e) => '#' + e.number).join(', ')}); their sub-issues are skipped.`);
+                owners.forEach((e) => epicById.delete(e.id));
+              }
+            }
+
+            const changes = [];
+            for (const i of issues) {
+              if (i.issueType?.name === 'Epic') continue;
+              const labels = epicLabelsOf(i);
+              if (!i.parent) {
+                for (const label of labels) changes.push({ number: i.number, op: 'remove', label, why: 'it has no parent' });
+                continue;
+              }
+              // Parent is not an Epic (e.g. Epic > Feature > Task), or is a closed,
+              // cross-repo or ambiguous Epic: leave the issue alone.
+              const epic = epicById.get(i.parent.id);
+              if (!epic) continue;
+              if (!labels.includes(epic.label)) {
+                changes.push({ number: i.number, op: 'add', label: epic.label, why: `it is a sub-issue of Epic #${epic.number}` });
+              }
+              for (const label of labels.filter((l) => l !== epic.label)) {
+                changes.push({ number: i.number, op: 'remove', label, why: `it is a sub-issue of Epic #${epic.number}` });
+              }
+            }
+
+            let failures = 0;
+            const lines = [];
+            for (const c of changes) {
+              const text = `#${c.number}: ${c.op} '${c.label}', because ${c.why}`;
+              if (dryRun) {
+                lines.push(`[dry run] ${text}`);
+                continue;
+              }
+              try {
+                if (c.op === 'add') {
+                  await github.rest.issues.addLabels({ owner, repo, issue_number: c.number, labels: [c.label] });
+                } else {
+                  await github.rest.issues.removeLabel({ owner, repo, issue_number: c.number, name: c.label });
+                }
+                lines.push(text);
+              } catch (err) {
+                failures++;
+                core.warning(`${text}: failed (${err.message})`);
+              }
+            }
+            lines.forEach((l) => core.info(l));
+
+            await core.summary
+              .addHeading(dryRun ? 'Epic sync: dry run' : 'Epic sync')
+              .addRaw(`Checked ${issues.length} open issues and ${epicById.size} Epics. ` +
+                `${changes.length} label change(s)${dryRun ? ' would be made' : ''}.`)
+              .addList(lines.length ? lines : ['No changes needed.'])
+              .write();
+
+            if (failures) core.setFailed(`${failures} label change(s) failed; see the warnings above.`);
