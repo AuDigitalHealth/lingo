@@ -1,26 +1,38 @@
 # Backlog conventions
 
-<!-- Maintained by the backlog-grooming skill. Edit freely; the skill re-checks this
-file against CLAUDE.md, CONTRIBUTING.md, and live repo data each run. -->
+<!-- Checked and updated at each backlog grooming session, against CLAUDE.md,
+contributing.md, and live repo data. Edit freely. -->
 
-Last confirmed: 2026-11-30
+Last confirmed: 2026-12-01
 
 ## Sources of truth
 
-- Rules documented in: CONTRIBUTING.md (bug triage labels, Definition of Done),
-  `.github/ISSUE_TEMPLATE/report-bug.md`, `.github/ISSUE_TEMPLATE/user-story.md`,
-  `.github/workflows/epic-sync.yml` (epic label and sub-issue mirroring, PO decision
-  2026-05-22).
+- Rules documented in: [contributing.md](../contributing.md) (bug reports,
+  Definition of Done), `.github/ISSUE_TEMPLATE/report-bug.md`,
+  `.github/ISSUE_TEMPLATE/user-story.md`, `.github/workflows/epic-sync.yml` (epic
+  label and sub-issue mirroring, PO decision 2026-05-22; added by #1822).
 
 ## Epics
 
 - Mechanism: both labels and sub-issues. The `epic-sync` workflow keeps them in step.
-  Straight away: adding an `EPIC: <area>` label links the issue under the open Epic with
-  that label, and removing it unlinks the issue. Nightly: a sub-issue of an Epic gets
-  the Epic's label, and an issue with no parent loses an `EPIC:` label that an open Epic
-  owns. Labels with no Epic yet are kept.
-- Source of truth when they disagree: the sub-issue link (the nightly reconcile applies
-  this; when grooming, fix the label to match the parent).
+  - When a label changes (runs at once):
+    - Adding `EPIC: <area>` makes the issue a sub-issue of the open Epic with that
+      label. An issue under another Epic moves to the new one. The issue's other
+      `EPIC:` labels are removed.
+    - Removing `EPIC: <area>` unlinks the issue from that Epic.
+    - Exception: if the issue's parent is not an Epic (Epic > Feature > Task), the
+      issue stays under that parent.
+  - Nightly (02:23 UTC). GitHub Actions has no trigger for parent changes, so a parent
+    added or removed by hand is picked up here:
+    - A direct sub-issue of an Epic gets that Epic's label and loses its other
+      `EPIC:` labels. Grandchildren (Epic > Feature > Task) are not changed.
+    - An issue with no parent loses an `EPIC:` label only when exactly one open Epic
+      has that label. The label is kept when no Epic has it yet, when its Epic is
+      closed, or when 2 or more open Epics share it.
+- Source of truth when they disagree: the sub-issue link. A label change moves the link
+  at once, so between nightly runs the latest label wins. The nightly run then makes
+  the labels match the links. When grooming, fix the label to match the parent. To
+  take an issue out of an Epic, remove the parent link as well as the label.
 - Epic labels: `EPIC: <area>` (for example `EPIC: Authoring assistance`).
 - An epic issue is identified by: issue type `Epic`, plus an `EPIC: <area>` label and an
   `EPIC: ` title prefix. Keep the label and title prefix even though the type is set:
@@ -58,8 +70,8 @@ Last confirmed: 2026-11-30
   `HSE`, `NCTS`, `lingo`, `ai`, `rvf`, `si`, `from-comms`. Deleted (never used):
   `MC - Project setup`, `Pending Release`.
 - Priority: on the board (Priority P0-P3, Urgency, Impact). The `high` / `medium` / `low`
-  labels named in CONTRIBUTING.md exist but are unused.
-- Triage: `needs-repro` (from CONTRIBUTING.md), `help wanted`, `roadmap` (future work,
+  labels exist but are unused. contributing.md points to the board field instead.
+- Triage: `needs-repro` (from contributing.md), `help wanted`, `roadmap` (future work,
   not currently prioritised)
 - Provenance: `jira-migrated` (imported from Jira/Confluence, Sept 2026)
 - PR-only labels (used by Dependabot, do not delete): `dependencies`, `java`,
@@ -93,9 +105,13 @@ Last confirmed: 2026-11-30
   and moving it to Ready. For Jira imports, the assignee is the owner.
 - Sprint planning takes P0 issues first, whatever their status, then Ready issues in
   priority order.
-- Grooming posts a reminder comment on Triage issues with no assignee and no activity:
-  every month for P2, every 2 months for P3. P0 and P1 are chased in person. After 3
-  unanswered reminders, close as not planned with a comment; it can be reopened.
+- Grooming sets a Priority on every Triage issue that has none. Until it has one, the
+  issue is treated as P2.
+- Grooming posts a reminder comment on Triage issues with no activity: every month for
+  P2 (and issues with no Priority), every 2 months for P3. The reminder mentions the
+  owner: the assignee if there is one, otherwise whoever raised the issue. P0 and P1
+  are chased in person. After 3 unanswered reminders, close as not planned with a
+  comment; it can be reopened.
 - Ready issues that go quiet are handled by the stale check, not by reminders.
 - Reminders only go out when someone runs a grooming session, so run one monthly.
 - Posted to the team on 2026-11-18 with no objections; revise if it causes friction.
