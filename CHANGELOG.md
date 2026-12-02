@@ -505,6 +505,9 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 - Micrometer counter `snomio.cache.refresh.skipped` (tagged by `cache`) for visibility into
   skipped cache refreshes
+- Internal: `.github/workflows/epic-sync.yml` keeps `EPIC: <area>` labels and Epic sub-issue
+  links in sync: label changes move issues between Epics straight away, and a nightly
+  reconcile copies each Epic's label to its sub-issues.
 
 ### Changed
 
