@@ -92,7 +92,7 @@ Once it's filed:
 
 - The project team will label the issue accordingly.
 - A team member will try to reproduce the issue with your provided steps. If there are no reproduction steps or no obvious way to reproduce the issue, the team will ask you for those steps and mark the issue as `needs-repro`. Bugs with the `needs-repro` tag will not be addressed until they are reproduced.
-- If the team is able to reproduce the issue, it will be marked `bug`, as well as possibly other tags (such as `high`, `medium`, `low`), and the issue will be left to be [implemented by someone](#branching-strategy).
+- If the team is able to reproduce the issue, it will be marked `bug`, given a Priority (P0-P3) on the [NCTS Tooling project board](https://github.com/orgs/aehrc/projects/46), and left to be [implemented by someone](#branching-strategy). Priority labels (`high`, `medium`, `low`) are no longer used. See [backlog conventions](/.github/backlog-conventions.md) for how issues are triaged and prioritised.
 
 A template exists for a bug report which can be found titled [report.bug.md](/.github/ISSUE_TEMPLATE/report-bug.md).
 
