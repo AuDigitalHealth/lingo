@@ -84,6 +84,7 @@ import au.gov.digitalhealth.tickets.repository.PriorityBucketRepository;
 import au.gov.digitalhealth.tickets.repository.ProductRepository;
 import au.gov.digitalhealth.tickets.repository.ScheduleRepository;
 import au.gov.digitalhealth.tickets.repository.StateRepository;
+import au.gov.digitalhealth.tickets.repository.TaskAssociationRepository;
 import au.gov.digitalhealth.tickets.repository.TicketAssociationRepository;
 import au.gov.digitalhealth.tickets.repository.TicketRepository;
 import au.gov.digitalhealth.tickets.repository.TicketTypeRepository;
@@ -163,6 +164,7 @@ public class TicketServiceImpl implements TicketService {
   private final SubmissionGatewayComposer submissionGatewayComposer;
 
   private final BulkProductActionRepository bulkProductActionRepository;
+  private final TaskAssociationRepository taskAssociationRepository;
   private final TicketMapper ticketMapper;
   private final AdditionalFieldValueMapper additionalFieldValueMapper;
   private final ProductMapper productMapper;
@@ -205,6 +207,7 @@ public class TicketServiceImpl implements TicketService {
       SubmissionGatewayComposer submissionGatewayComposer,
       ExternalRequestorRepository externalRequestorRepository,
       TicketAssociationRepository ticketAssociationRepository,
+      TaskAssociationRepository taskAssociationRepository,
       TicketMapper ticketMapper,
       AdditionalFieldValueMapper additionalFieldValueMapper,
       ProductMapper productMapper,
@@ -232,6 +235,7 @@ public class TicketServiceImpl implements TicketService {
     this.productRepository = productRepository;
     this.submissionGatewayComposer = submissionGatewayComposer;
     this.externalRequestorRepository = externalRequestorRepository;
+    this.taskAssociationRepository = taskAssociationRepository;
     this.ticketMapper = ticketMapper;
     this.additionalFieldValueMapper = additionalFieldValueMapper;
     this.productMapper = productMapper;
@@ -374,6 +378,13 @@ public class TicketServiceImpl implements TicketService {
                         String.format(ErrorMessages.TICKET_ID_NOT_FOUND, ticketId)));
 
     List<Attachment> attachments = ticket.getAttachments();
+
+    // A task_association row can point at this ticket while the ticket no longer points back at it
+    // - left by the old bulk edit "clear task" (ncts-tooling#140). The cascade from the ticket
+    // cannot see such a row, so remove it here or the delete fails on its foreign key.
+    if (ticket.getTaskAssociation() == null) {
+      taskAssociationRepository.findExisting(ticketId).ifPresent(taskAssociationRepository::delete);
+    }
 
     ticketRepository.delete(ticket);
 
@@ -1499,7 +1510,16 @@ public class TicketServiceImpl implements TicketService {
 
   private void addTaskAssociation(Ticket ticketToCopyTo, Ticket ticketToCopyFrom) {
     if (ticketToCopyFrom.getTaskAssociation() == null) {
+      // Delete the row as well as unlinking it. The relationship has no orphanRemoval, so clearing
+      // only the ticket's end left a task_association row still pointing at the ticket, which later
+      // broke deleting or merging the ticket (ncts-tooling#140). Hibernate flushes the ticket
+      // update before the delete, so the ticket's foreign key is gone by the time the row is.
+      TaskAssociation existing = ticketToCopyTo.getTaskAssociation();
       ticketToCopyTo.setTaskAssociation(null);
+      if (existing != null) {
+        taskAssociationRepository.delete(existing);
+      }
+      return;
     }
 
     if (ticketToCopyFrom.getTaskAssociation() != null
