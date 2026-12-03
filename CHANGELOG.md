@@ -10,7 +10,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
-## [Unreleased]
+## [1.4.14] - 2026-12-03
 ### Added
 - Added `.github/backlog-conventions.md`, which records how the backlog is groomed: Epic labels and sub-issues, issue types, labels, the NCTS Tooling board fields, and the Triage workflow. `contributing.md` now points bug priority to the board's Priority field instead of the unused `high` / `medium` / `low` labels. (#2091)
 - `ihtsdo.rvf.si.project` now takes a comma-separated list of Authoring Platform projects, so the SI validation tab can show more than one project's validation (e.g. `AU,AU/AUAMT`). An entry may be written as a path; the AP key is its last segment. `RvfBuildStatusClient` reads `/projects/{key}/validation` for each and lists one `PROJECT` run per project that has a validation, in configured order, de-duplicated by run id. A project the AP does not have (404, now logged at FINE rather than WARNING) or has never validated is skipped, so a single-project value or an unset property behaves exactly as before. The header indicator uses the first configured project with a validation. In the UI, SI run cards and the page heading show the project, and `useRvfDailyDiff` no longer treats the neighbouring SI run as the "previous run", since it belongs to a different project. Prod (`ncts-argocd-prod`) needs `ihtsdo.rvf.si.project: AU,AU/AUAMT` to pick this up. (#2100)
