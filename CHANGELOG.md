@@ -11,7 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
 ## [Unreleased]
+### Added
 - Added `.github/backlog-conventions.md`, which records how the backlog is groomed: Epic labels and sub-issues, issue types, labels, the NCTS Tooling board fields, and the Triage workflow. `contributing.md` now points bug priority to the board's Priority field instead of the unused `high` / `medium` / `low` labels. (#2091)
+
+### Changed
+
+### Fixed
+
+### Security
+- Fixed the `Dependency scan (Trivy)` job failing the build on 1 CRITICAL and 6 HIGH findings in `ui/pnpm-lock.yaml`. `websocket-driver` (CVE-2026-140001, -140002, -140003, -140004, -140005; via sockjs-client → faye-websocket) and `ws` (CVE-2026-140009; via socket.io-client → engine.io-client) are forced to `^0.8.1` and `^8.23.0` with pnpm overrides in `ui/pnpm-workspace.yaml`. Both only run under Node. `react-router` CVE-2026-139998 (GHSA-x8j4-g9rr-8j87, a ReDoS in client-side `matchPath`/`matchRoutes`) has no 6.x fix, so it is added to `.trivyignore` with the reasoning until a separate react-router v7 upgrade, which changes relative-link resolution in splat routes. (#2096)
+
+### Deprecated
+
+### Removed
 
 
 ## [1.4.13] - 2026-11-27

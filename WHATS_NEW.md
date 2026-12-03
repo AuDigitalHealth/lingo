@@ -21,6 +21,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 ### Fixed
 
 ### Security
+- Updated some components to fix security problems.
 
 ### Deprecated
 

@@ -26,3 +26,11 @@ CVE-2025-41249
 # so it is not applicable (Linux build, no dev server in prod). Revisit by bumping vite to
 # 6.4.3+ / 7.x (a major upgrade needing config/plugin review).
 CVE-2026-53571
+
+# react-router (via react-router-dom 6.x): GHSA-x8j4-g9rr-8j87, polynomial-time ReDoS in matchPath
+# and matchRoutes trailing-slash handling. Every 6.x release is affected; the first fix is 7.18.3.
+# The UI is a client-side single-page app with no server rendering, so the only path matched is
+# the one in the user's own address bar - a crafted link can at worst slow that one browser tab.
+# Moving to v7 changes how relative links resolve inside "*" routes, which the ticket and task
+# pages rely on, so it needs its own change and testing. Remove with the react-router v7 upgrade (#2098).
+CVE-2026-139998

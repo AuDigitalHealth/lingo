@@ -36,3 +36,11 @@ overrides:
   prosemirror-model: ^1.25.12
   prosemirror-view: ^1.42.3
   socket.io-parser: ^4.2.7
+  # CVE-2026-140004 (CRITICAL) and CVE-2026-140001/-140002/-140003/-140005 (HIGH): denial of
+  # service and memory exhaustion in websocket-driver, fixed in 0.8.1. Reached through
+  # sockjs-client -> faye-websocket, which accepts any websocket-driver >= 0.5.1. The browser
+  # build uses the native WebSocket, so this code only runs under Node.
+  websocket-driver: ^0.8.1
+  # CVE-2026-140009 (HIGH): memory exhaustion via unbounded automatic pong responses, fixed in
+  # 8.23.0. Reached through socket.io-client -> engine.io-client, which uses ws only under Node.
+  ws: ^8.23.0
