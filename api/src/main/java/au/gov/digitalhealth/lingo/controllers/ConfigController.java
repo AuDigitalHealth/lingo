@@ -21,6 +21,7 @@ import au.gov.digitalhealth.lingo.configuration.UserInterfaceConfiguration;
 import au.gov.digitalhealth.lingo.configuration.UserInterfaceConfiguration.UserInterfaceConfigurationBuilder;
 import au.gov.digitalhealth.lingo.service.RvfBuildStatusClient;
 import au.gov.digitalhealth.lingo.service.SchemaService;
+import java.time.ZoneId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
@@ -40,6 +41,7 @@ public class ConfigController {
   private final FhirConfiguration fhirConfiguration;
   private final SchemaService schemaService;
   private final RvfBuildStatusClient rvfBuildStatusClient;
+  private final ZoneId businessZoneId;
 
   @Value("${snomio.environment}")
   private String appEnvironment;
@@ -48,11 +50,13 @@ public class ConfigController {
       IhtsdoConfiguration ihtsdoConfiguration,
       FhirConfiguration fhirConfiguration,
       SchemaService schemaService,
-      RvfBuildStatusClient rvfBuildStatusClient) {
+      RvfBuildStatusClient rvfBuildStatusClient,
+      ZoneId businessZoneId) {
     this.ihtsdoConfiguration = ihtsdoConfiguration;
     this.fhirConfiguration = fhirConfiguration;
     this.schemaService = schemaService;
     this.rvfBuildStatusClient = rvfBuildStatusClient;
+    this.businessZoneId = businessZoneId;
   }
 
   @GetMapping(value = "")
@@ -75,7 +79,8 @@ public class ConfigController {
             .snodineSnowstormProxy(ihtsdoConfiguration.getSnodineSnowstormProxy())
             .snodineExtensionModules(ihtsdoConfiguration.getSnodineExtensionModules())
             .appEnvironment(appEnvironment)
-            .rvfConfigured(rvfBuildStatusClient.isConfigured());
+            .rvfConfigured(rvfBuildStatusClient.isConfigured())
+            .timezone(businessZoneId.getId());
 
     return builder.build();
   }

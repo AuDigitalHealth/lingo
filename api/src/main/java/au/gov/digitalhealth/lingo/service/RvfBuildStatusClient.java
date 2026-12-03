@@ -198,7 +198,17 @@ public class RvfBuildStatusClient {
   private final WebClient rvfTokenClient;
   private final String rvfApiUrl;
   private final String rvfSiApiUrl;
-  private final String siProjectKey;
+
+  /**
+   * The Authoring Platform projects whose validation the SI tab shows, in the order it shows them.
+   *
+   * <p>Read from {@code ihtsdo.rvf.si.project} as a comma-separated list. An entry may be written
+   * as a path - {@code AU/AUAMT} - to say where the project sits; the AP knows a project only by
+   * its own key, which is the last part. A project that has no validation on the AP is left out, so
+   * listing one that is not there yet leaves the tab as it was.
+   */
+  private final List<String> siProjectKeys;
+
   private final String tokenUri;
   private final String clientId;
   private final String clientSecret;
@@ -259,7 +269,14 @@ public class RvfBuildStatusClient {
     this.rvfTokenClient = rvfTokenClient;
     this.rvfApiUrl = rvfApiUrl;
     this.rvfSiApiUrl = rvfSiApiUrl;
-    this.siProjectKey = siProjectKey;
+    this.siProjectKeys =
+        isBlank(siProjectKey)
+            ? List.of()
+            : Stream.of(siProjectKey.split(","))
+                .map(RvfBuildStatusClient::projectKeyOf)
+                .filter(key -> !key.isEmpty())
+                .distinct()
+                .toList();
     this.tokenUri = tokenUri;
     this.clientId = clientId;
     this.clientSecret = clientSecret;
@@ -283,6 +300,15 @@ public class RvfBuildStatusClient {
                 .flatMap(Optional::stream)
                 .distinct()
                 .toList();
+  }
+
+  /** The AP project key in one {@code ihtsdo.rvf.si.project} entry: its last path segment. */
+  private static String projectKeyOf(String entry) {
+    String trimmed = entry.trim();
+    while (trimmed.endsWith("/")) {
+      trimmed = trimmed.substring(0, trimmed.length() - 1);
+    }
+    return trimmed.substring(trimmed.lastIndexOf('/') + 1).trim();
   }
 
   /**
@@ -340,15 +366,17 @@ public class RvfBuildStatusClient {
       // SNOMED International's RVF is in that position, and the Authoring Platform is the way
       // round it: having started the run itself, the AP knows the run id, so it can hand over a
       // report the server would otherwise never give up.
-      RvfBuild projectValidation = answered ? getProjectValidation() : null;
+      // The indicator has room for one, so it is the first configured project that has one.
+      Map.Entry<String, RvfBuild> projectValidation = answered ? firstProjectValidation() : null;
+      RvfBuild project = projectValidation == null ? null : projectValidation.getValue();
 
       return RvfBuildStatus.builder()
           .configured(true)
           .reachable(answered)
           .runListSupported(false)
-          .project(projectValidation)
-          .projectKey(projectValidation == null ? null : siProjectKey)
-          .severity(overallSeverity(projectValidation))
+          .project(project)
+          .projectKey(projectValidation == null ? null : projectValidation.getKey())
+          .severity(overallSeverity(project))
           .build();
     }
     List<Map<String, Object>> runs = readable.get();
@@ -371,17 +399,25 @@ public class RvfBuildStatusClient {
         .build();
   }
 
+  /** The first configured project, in configured order, that has a validation to show. */
+  private Map.Entry<String, RvfBuild> firstProjectValidation() {
+    for (String key : siProjectKeys) {
+      RvfBuild validation = getProjectValidation(key);
+      if (validation != null) {
+        return Map.entry(key, validation);
+      }
+    }
+    return null;
+  }
+
   /**
-   * The configured project's validation, read from the Authoring Platform.
+   * One project's validation, read from the Authoring Platform.
    *
-   * <p>Returns null when no project is configured, the AP cannot be reached, or validation has
+   * <p>Returns null when the AP cannot be reached, does not know the project, or validation has
    * never been triggered - the last of which is ordinary rather than a fault, and must not read as
    * one. The AP embeds the whole RVF report, so the counts come back without a second call.
    */
-  private RvfBuild getProjectValidation() {
-    if (isBlank(siProjectKey)) {
-      return null;
-    }
+  private RvfBuild getProjectValidation(String siProjectKey) {
 
     Map<String, Object> validation;
     try {
@@ -393,6 +429,11 @@ public class RvfBuildStatusClient {
               .bodyToMono(new ParameterizedTypeReference<Map<String, Object>>() {})
               .timeout(timeout)
               .block();
+    } catch (WebClientResponseException.NotFound e) {
+      // A project this AP does not have. Listing one ahead of its being set up is allowed, so this
+      // is not worth a warning on every page load.
+      log.fine("No project " + siProjectKey + " on the Authoring Platform");
+      return null;
     } catch (Exception e) {
       log.warning("Could not read validation for project " + siProjectKey + ": " + e.getMessage());
       return null;
@@ -854,8 +895,8 @@ public class RvfBuildStatusClient {
    *
    * <p>DAILY_BUILD and PRODUCTION_BUILD are the same run list told apart by a marker in the package
    * name, so both are a filter over one call. SI has no run list at all - the Authoring Platform's
-   * record of the validation it started is the only route to it - so it answers with that single
-   * run and no history behind it.
+   * record of the validation it started is the only route to it - so it answers with one run per
+   * configured project that has been validated, and no history behind any of them.
    *
    * <p>A source this deployment does not offer is an empty list rather than an error: the page only
    * shows tabs for what {@link #availableSources()} reports, so asking for another means a stale
@@ -867,7 +908,7 @@ public class RvfBuildStatusClient {
     }
 
     if (source.isSiServer()) {
-      return projectValidationAsRun();
+      return projectValidationsAsRuns();
     }
 
     return getRuns().orElse(List.of()).stream()
@@ -893,7 +934,8 @@ public class RvfBuildStatusClient {
    * finished run never changes. So the first visit to a build costs up to {@code depth} report
    * reads, and every later one, including the next night's, costs one.
    *
-   * <p>SI_VALIDATION has a single run and nothing to count back through, so it answers empty.
+   * <p>SI_VALIDATION has one run per project and nothing to count back through, so it answers
+   * empty.
    */
   public Map<String, RvfFailingSince> failingSince(String runId, int depth, RvfSource source) {
     return failingSince(runId, depth, source, false);
@@ -1135,25 +1177,42 @@ public class RvfBuildStatusClient {
   private record RunFindings(Set<String> failed, Set<String> warned) {}
 
   /**
-   * The configured project's validation, shaped as a run so the page can show it.
+   * Each configured project's validation, shaped as a run so the page can show it, in configured
+   * order.
+   *
+   * <p>A project with nothing to show is left out rather than shown empty, so a project that has
+   * not been validated yet, or does not exist on this AP, costs the page nothing. Two projects
+   * whose validations point at the same run show it once.
+   */
+  private List<RvfRun> projectValidationsAsRuns() {
+    Map<String, RvfRun> byRunId = new LinkedHashMap<>();
+    for (String key : siProjectKeys) {
+      projectValidationAsRun(key).ifPresent(run -> byRunId.putIfAbsent(run.runId(), run));
+    }
+    return List.copyOf(byRunId.values());
+  }
+
+  /**
+   * One project's validation, shaped as a run.
    *
    * <p>The id and storage location come out of the {@code rvfUrl} the Authoring Platform supplies,
    * because that is the only place they appear - the validation response itself does not break them
-   * out, and RVF will not return a report without both.
+   * out, and RVF will not return a report without both. The project key goes where a run's groups
+   * would, which is what the page labels the run with.
    */
-  private List<RvfRun> projectValidationAsRun() {
-    RvfBuild validation = getProjectValidation();
+  private Optional<RvfRun> projectValidationAsRun(String siProjectKey) {
+    RvfBuild validation = getProjectValidation(siProjectKey);
     if (validation == null || validation.getReportUrl() == null) {
-      return List.of();
+      return Optional.empty();
     }
 
     Matcher matcher = REPORT_URL.matcher(validation.getReportUrl());
     if (!matcher.find()) {
       log.info("Could not read a run id from the validation report URL for " + siProjectKey);
-      return List.of();
+      return Optional.empty();
     }
 
-    return List.of(
+    return Optional.of(
         new RvfRun(
             matcher.group(1),
             java.net.URLDecoder.decode(matcher.group(2), StandardCharsets.UTF_8),

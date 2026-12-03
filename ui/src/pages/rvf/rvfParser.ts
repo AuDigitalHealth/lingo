@@ -15,6 +15,8 @@
 ///
 
 import dayjs from 'dayjs';
+import utc from 'dayjs/plugin/utc';
+import timezone from 'dayjs/plugin/timezone';
 import {
   RvfAssertion,
   RvfFailingSince,
@@ -22,6 +24,36 @@ import {
   RvfInstance,
   RvfReport,
 } from '../../types/rvf';
+
+// main.tsx extends these too; repeated here so the helpers below also work in unit tests.
+dayjs.extend(utc);
+dayjs.extend(timezone);
+
+/**
+ * When a run finished, as the run strip and the "Ran ..." line show it: "Today 15:35",
+ * "Tue 15:35", "Fri 13 Nov".
+ *
+ * Worked out in the deployment's zone (snomio.timezone), not the browser's, so everyone sees the
+ * same time. "Today" means the same calendar day in that zone - not "less than 24 hours ago",
+ * which called yesterday afternoon's run "Today" until the same time the next day.
+ */
+export const runLabel = (
+  iso: string | undefined,
+  zone: string | undefined,
+  now: Date = new Date(),
+): string => {
+  if (!iso) return 'Unknown';
+  const tz = zone || dayjs.tz.guess();
+  const when = dayjs(iso).tz(tz);
+  if (!when.isValid()) return 'Unknown';
+  const today = dayjs(now).tz(tz).startOf('day');
+  // Whole calendar days between the two dates, so a run at 23:59 yesterday is still one day ago.
+  const days = today.diff(when.startOf('day'), 'day');
+  const time = when.format('HH:mm');
+  if (days < 1) return `Today ${time}`;
+  if (days < 6) return `${when.format('ddd')} ${time}`;
+  return when.format('ddd D MMM');
+};
 
 /**
  * Reads RVF's own report format.
@@ -249,11 +281,14 @@ export const compareFailures = <T extends { uuid?: string }>(
  */
 export const failingSinceLabel = (
   since?: RvfFailingSince,
+  zone?: string,
 ): string | undefined => {
   if (!since || since.runs < 2) return undefined;
   const runs = `${since.runs}${since.atLeast ? '+' : ''} runs`;
   if (!since.sinceDate) return runs;
-  const date = dayjs(since.sinceDate).format('D MMM');
+  const date = dayjs(since.sinceDate)
+    .tz(zone || dayjs.tz.guess())
+    .format('D MMM');
   return `${runs} · since ${since.atLeast ? '≤ ' : ''}${date}`;
 };
 

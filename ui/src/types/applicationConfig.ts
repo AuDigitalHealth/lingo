@@ -37,6 +37,11 @@ export default interface ApplicationConfig {
    * the only side that knows the addresses.
    */
   rvfConfigured?: boolean;
+  /**
+   * The IANA zone this deployment works in (snomio.timezone), e.g. Australia/Brisbane. Times and
+   * "today" are worked out in this zone, not the viewer's browser zone.
+   */
+  timezone?: string;
 }
 
 export interface ServiceStatus {

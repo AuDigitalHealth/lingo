@@ -61,6 +61,7 @@ import {
 import {
   compareFailures,
   groupsForAssertion,
+  runLabel,
   sinceRank,
   sortFindings,
   SortKey,
@@ -69,6 +70,7 @@ import { useRvfDailyDiff } from '../../hooks/api/useRvfDailyDiff';
 import { RvfAssertion, RvfRun, RvfSource } from '../../types/rvf';
 import RvfFailureDrawer from './components/RvfFailureDrawer';
 import RvfFailingSinceCell from './components/RvfFailingSinceCell';
+import useApplicationConfigStore from '../../stores/ApplicationConfigStore';
 
 /**
  * The findings table's columns, shared by the header and every row so they line up: type,
@@ -276,7 +278,17 @@ const SOURCES: Record<
   },
 };
 
-/** A run in the selector strip: when it ran, its build number, and how it went. */
+/**
+ * The project an SI validation run belongs to, which the server sends where a run's groups would
+ * be. Undefined for every other run.
+ */
+const projectOf = (run?: RvfRun): string | undefined =>
+  run?.kind === 'PROJECT' ? run.groups : undefined;
+
+/**
+ * A run in the selector strip: when it ran, its build number, and how it went. An SI validation
+ * run is also labelled with its project, since several projects' runs sit side by side.
+ */
 const RunCard = ({
   run,
   label,
@@ -302,6 +314,11 @@ const RunCard = ({
       '&:hover': { borderColor: 'primary.main' },
     }}
   >
+    {projectOf(run) && (
+      <Typography variant="subtitle2" fontWeight={700}>
+        {projectOf(run)}
+      </Typography>
+    )}
     <Typography variant="body2" color="text.secondary">
       {label}
     </Typography>
@@ -329,27 +346,9 @@ const RunCard = ({
   </Box>
 );
 
-/** "Today 05:12", "Wed 05:10", "Fri 13 Nov" - near runs by weekday, older ones by date. */
-const runLabel = (iso?: string): string => {
-  if (!iso) return 'Unknown';
-  const when = new Date(iso);
-  const time = when.toLocaleTimeString(undefined, {
-    hour: '2-digit',
-    minute: '2-digit',
-  });
-  const days = Math.floor((Date.now() - when.getTime()) / 86400000);
-  if (days < 1) return `Today ${time}`;
-  if (days < 6)
-    return `${when.toLocaleDateString(undefined, { weekday: 'short' })} ${time}`;
-  return when.toLocaleDateString(undefined, {
-    weekday: 'short',
-    day: 'numeric',
-    month: 'short',
-  });
-};
-
 const RvfDailyBuild = () => {
   const queryClient = useQueryClient();
+  const zone = useApplicationConfigStore().applicationConfig?.timezone;
   const [searchParams, setSearchParams] = useSearchParams();
   const { sources, sourcesLoading } = useRvfSources();
   const latestRuns = useRvfLatestRuns(sources);
@@ -800,6 +799,7 @@ const RvfDailyBuild = () => {
             <Box>
               <Typography variant="h3" color="primary.main">
                 {source ? SOURCES[source].label : 'Release validation'}
+                {projectOf(selected) && ` · ${projectOf(selected)}`}
               </Typography>
               <Typography variant="body2" color="text.secondary">
                 {selected?.testFileName?.replace(/_AU1000036.*$/, '') ??
@@ -818,7 +818,7 @@ const RvfDailyBuild = () => {
             {selected && (
               <Box sx={{ textAlign: 'right' }}>
                 <Typography variant="body2" color="text.secondary">
-                  Ran {runLabel(selected.endTime)}
+                  Ran {runLabel(selected.endTime, zone)}
                   {/* How long it took comes from the report, so it waits with the rest of the
                       build rather than appearing on its own a moment later. */}
                   {!buildLoading &&
@@ -846,7 +846,7 @@ const RvfDailyBuild = () => {
               <RunCard
                 key={run.runId}
                 run={run}
-                label={runLabel(run.endTime)}
+                label={runLabel(run.endTime, zone)}
                 selected={selected?.runId === run.runId}
                 onSelect={() => {
                   setSelected(run);

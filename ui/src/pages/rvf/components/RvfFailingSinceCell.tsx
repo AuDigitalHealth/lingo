@@ -17,6 +17,7 @@
 import { Box, Chip, Stack, Tooltip, Typography } from '@mui/material';
 import { RvfFailingSince } from '../../../types/rvf';
 import { failingSinceLabel, historySlots } from '../rvfParser';
+import useApplicationConfigStore from '../../../stores/ApplicationConfigStore';
 
 /** How many runs the strip shows - the server is asked for the same number. */
 const SLOTS = 10;
@@ -46,6 +47,7 @@ const RvfFailingSinceCell = ({
   isNew: boolean;
   streak?: RvfFailingSince;
 }) => {
+  const zone = useApplicationConfigStore().applicationConfig?.timezone;
   const hit = kind === 'errors' ? 'error.main' : 'warning.main';
   const verb = kind === 'errors' ? 'failed' : 'warned';
 
@@ -65,7 +67,7 @@ const RvfFailingSinceCell = ({
     );
   }
 
-  const label = failingSinceLabel(streak);
+  const label = failingSinceLabel(streak, zone);
   if (!streak || !label) return null;
 
   const slots = historySlots(streak.history, SLOTS);

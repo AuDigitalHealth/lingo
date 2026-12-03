@@ -35,7 +35,9 @@ export interface RvfRun {
   testFileName?: string;
   /** RVF's own state. COMPLETE means finished, not passed. */
   state?: string;
-  kind?: 'DAILY' | 'RELEASE' | 'OTHER';
+  /** PROJECT is an SI validation, one per Authoring Platform project. */
+  kind?: 'DAILY' | 'RELEASE' | 'OTHER' | 'PROJECT';
+  /** The assertion groups it ran; for an SI validation, the project key instead. */
   groups?: string;
   startTime?: string;
   endTime?: string;

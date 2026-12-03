@@ -24,6 +24,7 @@ import {
   historySlots,
   parseRvfFailures,
   parseRvfReport,
+  runLabel,
   sinceRank,
   sortFindings,
 } from './rvfParser';
@@ -516,8 +517,10 @@ describe('sortFindings', () => {
 });
 
 describe('failingSinceLabel', () => {
-  // 02:00 UTC is midday in Brisbane, so the calendar day is the same wherever the test runs.
+  // 02:00 UTC is midday in Brisbane. The zone is passed, so the day no longer depends on the
+  // machine running the test (it used to give 19 Nov anywhere west of UTC-2).
   const since = '2026-11-20T02:00:00Z';
+  const zone = 'Australia/Brisbane';
 
   const streak = (runs: number, atLeast: boolean, sinceDate?: string) => ({
     sinceRunId: '102',
@@ -528,7 +531,7 @@ describe('failingSinceLabel', () => {
   });
 
   it('gives the run count and the day the streak began', () => {
-    expect(failingSinceLabel(streak(3, false, since))).toBe(
+    expect(failingSinceLabel(streak(3, false, since), zone)).toBe(
       '3 runs · since 20 Nov',
     );
   });
@@ -540,7 +543,7 @@ describe('failingSinceLabel', () => {
   });
 
   it('marks both halves as bounds when the streak ran past what was read', () => {
-    expect(failingSinceLabel(streak(10, true, since))).toBe(
+    expect(failingSinceLabel(streak(10, true, since), zone)).toBe(
       '10+ runs · since ≤ 20 Nov',
     );
   });
@@ -661,5 +664,70 @@ describe('the default order with a history', () => {
         f => rank[f.uuid ?? ''],
       ).map(f => f.uuid),
     ).toEqual(['fresh', 'two', 'five']);
+  });
+});
+
+describe('failingSinceLabel in a configured zone', () => {
+  it('gives the start day in that zone', () => {
+    // 20:00 UTC on 19 Nov is 06:00 on 20 Nov in Brisbane.
+    const streak = {
+      sinceRunId: '102',
+      sinceDate: '2026-11-19T20:00:00Z',
+      runs: 3,
+      atLeast: false,
+      history: [],
+    };
+    expect(failingSinceLabel(streak, 'Australia/Brisbane')).toBe(
+      '3 runs · since 20 Nov',
+    );
+    expect(failingSinceLabel(streak, 'Europe/Dublin')).toBe(
+      '3 runs · since 19 Nov',
+    );
+  });
+});
+
+describe('runLabel', () => {
+  const brisbane = 'Australia/Brisbane';
+  // The SI validation run: 05:35:08 UTC on 1 Dec is 15:35 on Tuesday 1 Dec in Brisbane.
+  const run = '2026-12-01T05:35:08Z';
+
+  it('calls a run from yesterday afternoon yesterday, even under 24 hours later', () => {
+    // 11:32 on Wed 2 Dec in Brisbane - 20 hours after the run, but a different day.
+    const now = new Date('2026-12-02T01:32:00Z');
+    expect(runLabel(run, brisbane, now)).toBe('Tue 15:35');
+  });
+
+  it('calls a run earlier the same Brisbane day today', () => {
+    const now = new Date('2026-12-01T13:59:00Z'); // 23:59 on 1 Dec in Brisbane
+    expect(runLabel(run, brisbane, now)).toBe('Today 15:35');
+  });
+
+  it('treats one minute past Brisbane midnight as the next day', () => {
+    const now = new Date('2026-12-01T14:01:00Z'); // 00:01 on 2 Dec in Brisbane
+    expect(runLabel(run, brisbane, now)).toBe('Tue 15:35');
+  });
+
+  it('shows the time in the configured zone, not the browser zone', () => {
+    const now = new Date('2026-12-01T06:00:00Z');
+    expect(runLabel(run, 'Europe/Dublin', now)).toBe('Today 05:35');
+    expect(runLabel(run, brisbane, now)).toBe('Today 15:35');
+  });
+
+  it('decides the day in the configured zone', () => {
+    // 23:30 UTC on 30 Nov is 09:30 on 1 Dec in Brisbane.
+    const early = '2026-11-30T23:30:00Z';
+    const now = new Date('2026-12-01T02:00:00Z');
+    expect(runLabel(early, brisbane, now)).toBe('Today 09:30');
+    expect(runLabel(early, 'Europe/Dublin', now)).toBe('Mon 23:30');
+  });
+
+  it('switches to a date once the run is six or more days old', () => {
+    const now = new Date('2026-12-07T02:00:00Z'); // Mon 7 Dec in Brisbane
+    expect(runLabel(run, brisbane, now)).toBe('Tue 1 Dec');
+  });
+
+  it('says Unknown when there is no time or it cannot be read', () => {
+    expect(runLabel(undefined, brisbane)).toBe('Unknown');
+    expect(runLabel('not a date', brisbane)).toBe('Unknown');
   });
 });

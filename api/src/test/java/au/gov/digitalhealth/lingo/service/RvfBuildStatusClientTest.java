@@ -149,6 +149,12 @@ class RvfBuildStatusClientTest {
 
   /** A client whose deployment has been told which sources to offer. */
   private RvfBuildStatusClient clientWithSources(String apiUrl, String siUrl, String sources) {
+    return clientWithSources(apiUrl, siUrl, sources, "AU");
+  }
+
+  /** As above, validating the given projects at SNOMED International. */
+  private RvfBuildStatusClient clientWithSources(
+      String apiUrl, String siUrl, String sources, String projects) {
     return new RvfBuildStatusClient(
         snowstormClient,
         "MAIN/SNOMEDCT-AU/AUAMT",
@@ -158,7 +164,7 @@ class RvfBuildStatusClientTest {
         WebClient.builder().baseUrl(wireMock.baseUrl()).build(),
         apiUrl,
         siUrl,
-        "AU",
+        projects,
         apiUrl.isEmpty() ? "" : wireMock.baseUrl() + "/token",
         apiUrl.isEmpty() ? "" : "id",
         apiUrl.isEmpty() ? "" : "secret",
@@ -472,9 +478,87 @@ class RvfBuildStatusClientTest {
   }
 
   private void stubProjectValidation(String body) {
+    stubProjectValidation("AU", body);
+  }
+
+  private void stubProjectValidation(String project, String body) {
     wireMock.stubFor(
-        get(urlPathEqualTo("/projects/AU/validation"))
+        get(urlPathEqualTo("/projects/" + project + "/validation"))
             .willReturn(aResponse().withHeader("Content-Type", "application/json").withBody(body)));
+  }
+
+  /** A project validation whose report is the given run. */
+  private String projectValidation(String runId, int failures) {
+    return projectValidation("COMPLETED", failures, hoursAgo(10))
+        .replace("/result/1793874122773", "/result/" + runId);
+  }
+
+  @Test
+  void eachConfiguredProjectIsARunInConfiguredOrder() {
+    stubProjectValidation("AU", projectValidation("1111", 0));
+    stubProjectValidation("AUAMT", projectValidation("2222", 3));
+
+    List<RvfRun> runs =
+        clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION", "AU, AU/AUAMT")
+            .listRuns(10, RvfSource.SI_VALIDATION);
+
+    assertThat(runs).extracting(RvfRun::runId).containsExactly("1111", "2222");
+    assertThat(runs)
+        .as("an entry written as a path is asked for by its last part, the AP project key")
+        .extracting(RvfRun::groups)
+        .containsExactly("AU", "AUAMT");
+    assertThat(runs.get(1).totalFailures()).isEqualTo(3);
+  }
+
+  @Test
+  void aProjectTheApDoesNotHaveIsLeftOut() {
+    stubProjectValidation("AU", projectValidation("1111", 0));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/projects/AUAMT/validation")).willReturn(aResponse().withStatus(404)));
+
+    assertThat(
+            clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION", "AU,AU/AUAMT")
+                .listRuns(10, RvfSource.SI_VALIDATION))
+        .as("so listing a project before it is set up leaves the tab as it was")
+        .extracting(RvfRun::runId)
+        .containsExactly("1111");
+  }
+
+  @Test
+  void aProjectNeverValidatedIsLeftOut() {
+    stubProjectValidation("AU", projectValidation("1111", 0));
+    stubProjectValidation("AUAMT", "{\"executionStatus\":\"NOT_TRIGGERED\"}");
+
+    assertThat(
+            clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION", "AU,AU/AUAMT")
+                .listRuns(10, RvfSource.SI_VALIDATION))
+        .extracting(RvfRun::runId)
+        .containsExactly("1111");
+  }
+
+  @Test
+  void twoProjectsOnTheSameRunShowItOnce() {
+    stubProjectValidation("AU", projectValidation("1111", 0));
+    stubProjectValidation("AUAMT", projectValidation("1111", 0));
+
+    assertThat(
+            clientWithSources("", wireMock.baseUrl(), "SI_VALIDATION", "AU,AUAMT")
+                .listRuns(10, RvfSource.SI_VALIDATION))
+        .extracting(RvfRun::groups)
+        .containsExactly("AU");
+  }
+
+  @Test
+  void theIndicatorFallsToTheNextProjectWhenTheFirstHasNoValidation() {
+    wireMock.stubFor(get(urlPathEqualTo("/result")).willReturn(aResponse().withStatus(404)));
+    wireMock.stubFor(
+        get(urlPathEqualTo("/projects/AUAMT/validation")).willReturn(aResponse().withStatus(404)));
+    stubProjectValidation("AU", projectValidation("1111", 2));
+
+    RvfBuildStatus status = client("", wireMock.baseUrl(), "", "", "", "AUAMT,AU").getStatus();
+
+    assertThat(status.getProjectKey()).isEqualTo("AU");
+    assertThat(status.getProject().getTotalFailures()).isEqualTo(2);
   }
 
   /** A server with no run list, so the AP is asked instead. */

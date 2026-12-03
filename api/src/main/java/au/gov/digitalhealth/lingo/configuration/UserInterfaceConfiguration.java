@@ -62,4 +62,12 @@ public class UserInterfaceConfiguration {
    * sent to the browser, so it cannot work this out for itself.
    */
   boolean rvfConfigured;
+
+  /**
+   * The IANA zone the people using this deployment work in, from {@code snomio.timezone}.
+   *
+   * <p>Sent so the browser can show times and decide what "today" is in that zone rather than in
+   * whatever zone the viewer's machine happens to be set to.
+   */
+  String timezone;
 }

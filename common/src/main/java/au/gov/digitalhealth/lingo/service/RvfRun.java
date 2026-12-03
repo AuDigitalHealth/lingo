@@ -34,7 +34,7 @@ public record RvfRun(
     @Nullable String state,
     /** Whether this is the nightly build, a release run, or neither. */
     @Nullable String kind,
-    /** The assertion groups it ran, as RVF reports them. */
+    /** The assertion groups it ran, as RVF reports them; for a project validation, its project. */
     @Nullable String groups,
     @Nullable String startTime,
     /** When it finished, ISO-8601, from the epoch-millisecond field rather than the unzoned text. */

@@ -14,11 +14,13 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- The **SI validation** tab on the **Release Validation** page can now show more than one project's validation, such as **AU** and **AUAMT**. Each project has its own card, labelled with the project name. A project that has not been validated yet does not appear.
 
 ### Changed
 - The **Product Authorisation Number** on an NMPC product now accepts numbers that start with TR or DPR, such as TR2309/017/001 and DPR1328/016/002, as well as PA, PPA and EU numbers.
 
 ### Fixed
+- Fixed the **Release Validation** page saying a run was from **Today** when it finished yesterday afternoon. Run times are now always shown in Brisbane time (or the time zone set for your site), whatever time zone your computer is set to.
 
 ### Security
 - Updated some components to fix security problems.

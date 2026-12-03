@@ -51,7 +51,10 @@ export function useRvfDailyDiff(
     if (index < 0) return {};
 
     const current = finished[index];
-    const previous = finished[index + 1];
+    // SI validation lists one run per project, side by side rather than one after another, so the
+    // run next to this one is a different project and nothing to compare against.
+    const previous =
+      source === 'SI_VALIDATION' ? undefined : finished[index + 1];
     if (!current) return {};
 
     return {
@@ -60,5 +63,5 @@ export function useRvfDailyDiff(
       failuresChange: change(current.totalFailures, previous?.totalFailures),
       warningsChange: change(current.totalWarnings, previous?.totalWarnings),
     };
-  }, [runs, runId]);
+  }, [runs, runId, source]);
 }
