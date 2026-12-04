@@ -23,7 +23,8 @@ overrides:
   # subtree's event handlers armed. Two copies are installed - ours as a direct dependency, and
   # 3.2.7 pulled in by monaco-editor through @aehrc/ecl-editor - so the direct version in
   # package.json is raised to match and this override catches the monaco-editor copy.
-  dompurify: ^3.4.17
+  # CVE-2026-144292 (HIGH): fixed in 3.5.0.
+  dompurify: ^3.5.0
   fast-uri: ^3.1.6
   # CVE-2026-111755 and CVE-2026-111756 are fixed in 1.16.1, CVE-2026-116689 only in 1.16.2 - all
   # three are information disclosure through cross-origin redirects. Reached through axios.

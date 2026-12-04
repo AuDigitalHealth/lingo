@@ -287,6 +287,14 @@
         <groupId>org.codehaus.plexus</groupId>
         <version>3.6.1</version>
       </dependency>
+      <!-- guava arrives transitively through owlapi-impl at 18.0, which carries CVE-2026-102554
+           (HIGH: denial of service through unthrottled allocation during deserialization, fixed
+           in 33.7.2). Even the latest owlapi 4.5.x brings 33.0.0, so force the fixed version. -->
+      <dependency>
+        <artifactId>guava</artifactId>
+        <groupId>com.google.guava</groupId>
+        <version>33.7.2-jre</version>
+      </dependency>
     </dependencies>
   </dependencyManagement>
 

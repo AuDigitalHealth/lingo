@@ -20,6 +20,7 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 - The **Product Authorisation Number** on an NMPC product now accepts numbers that start with TR or DPR, such as TR2309/017/001 and DPR1328/016/002, as well as PA, PPA and EU numbers.
 
 ### Fixed
+- Fixed tasks submitted for review not appearing on the **Tasks Requiring Review** screen until a reviewer had been assigned. Tasks that are **Ready For Review** now appear there too.
 - Fixed **Delete Ticket** and **Merge Tickets** failing for a ticket whose task had been cleared in the backlog's bulk edit. Adding a task back to such a ticket no longer says the task already exists.
 - Fixed the **Release Validation** page saying a run was from **Today** when it finished yesterday afternoon. Run times are now always shown in Brisbane time (or the time zone set for your site), whatever time zone your computer is set to.
 

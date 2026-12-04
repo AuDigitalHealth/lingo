@@ -11,7 +11,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
 ## [Unreleased]
-- No updates yet.
+### Added
+
+### Changed
+
+### Fixed
+- Fixed tasks submitted for review not appearing on the "Tasks Requiring Review" screen. The Authoring Platform now puts a task submitted for review into a new `Ready For Review` status until a reviewer is assigned, and only then into `In Review`; the screen's filter in `TasksDisplay` matched `In Review` alone, so a task only showed up once someone had already picked it up. It now also matches `Ready For Review`. The status itself has been recognised since #2072. (#2101)
+
+### Security
+- Cleared two new HIGH advisories that were failing the `Dependency scan (Trivy)` job: Guava, which arrives through `owlapi-impl` at 18.0, is now forced to 33.7.2-jre in the root `dependencyManagement` (CVE-2026-102554: denial of service through unthrottled allocation during deserialization; even the latest owlapi 4.5.x brings 33.0.0). Checked that OWL API 4.5.19 still parses and renders SNOMED axioms on it. `dompurify` moves from 3.4.17 to 3.5.1 (CVE-2026-144292), both the direct dependency and the pnpm override that catches monaco-editor's copy. (#2101)
+
+### Deprecated
+
+### Removed
 
 
 ## [1.4.14] - 2026-12-03

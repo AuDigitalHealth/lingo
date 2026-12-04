@@ -20,7 +20,7 @@ build- and provided-scope dependencies are excluded.
 
 | Licence(s) | Components |
 | ---------- | ---------: |
-| (Apache License, Version 2.0) | 258 |
+| (Apache License, Version 2.0) | 261 |
 | (Apache License Version 2.0, January 2004) (GNU LGPL Version 3.0) | 7 |
 | (BSD-2-Clause) | 1 |
 | (BSD-2-Clause) (Public Domain) | 1 |
@@ -158,7 +158,9 @@ project's issue tracker referenced in `README.md`.
 - (Apache License, Version 2.0) **flyway-database-postgresql** (`org.flywaydb:flyway-database-postgresql:12.4.0`) - <https://flywaydb.org/flyway-database-postgresql>
 - (Apache License, Version 2.0) **Gson** (`com.google.code.gson:gson:2.10.1`) - <https://github.com/google/gson/gson>
 - (Apache License, Version 2.0) **Gson** (`com.google.code.gson:gson:2.11.0`) - <https://github.com/google/gson>
-- (Apache License, Version 2.0) **Guava: Google Core Libraries for Java** (`com.google.guava:guava:18.0`) - <http://code.google.com/p/guava-libraries/guava>
+- (Apache License, Version 2.0) **Guava InternalFutureFailureAccess and InternalFutures** (`com.google.guava:failureaccess:1.0.3`) - <https://github.com/google/guava/failureaccess>
+- (Apache License, Version 2.0) **Guava ListenableFuture only** (`com.google.guava:listenablefuture:9999.0-empty-to-avoid-conflict-with-guava`) - <https://github.com/google/guava/listenablefuture>
+- (Apache License, Version 2.0) **Guava: Google Core Libraries for Java** (`com.google.guava:guava:33.7.2-jre`) - <https://github.com/google/guava>
 - (BSD License) **Hamcrest** (`org.hamcrest:hamcrest:3.0`) - <http://hamcrest.org/JavaHamcrest/>
 - (BSD License) **Hamcrest Core** (`org.hamcrest:hamcrest-core:3.0`) - <http://hamcrest.org/JavaHamcrest/>
 - (BSD-2-Clause) (Public Domain) **HdrHistogram** (`org.hdrhistogram:HdrHistogram:2.2.2`) - <http://hdrhistogram.github.io/HdrHistogram/>
@@ -172,6 +174,7 @@ project's issue tracker referenced in `README.md`.
 - (Apache License, Version 2.0) **HTTP functionality for the Reactor Netty library** (`io.projectreactor.netty:reactor-netty-http:1.3.6`) - <https://github.com/reactor/reactor-netty>
 - (Apache License, Version 2.0) **imgscalr - A Java Image Scaling Library** (`org.imgscalr:imgscalr-lib:4.2`) - <http://www.thebuzzmedia.com/software/imgscalr-java-image-scaling-library/>
 - (Eclipse Distribution License v. 1.0) **istack common utility code runtime** (`com.sun.istack:istack-commons-runtime:4.1.2`) - <https://projects.eclipse.org/projects/ee4j/istack-commons/istack-commons-runtime>
+- (Apache License, Version 2.0) **J2ObjC Annotations** (`com.google.j2objc:j2objc-annotations:3.1`) - <https://github.com/google/j2objc/>
 - (Apache License, Version 2.0) **Jackson datatype: JSR310** (`com.fasterxml.jackson.datatype:jackson-datatype-jsr310:2.21.7`) - <https://github.com/FasterXML/jackson-modules-java8/jackson-datatype-jsr310>
 - (Apache License, Version 2.0) **Jackson-annotations** (`com.fasterxml.jackson.core:jackson-annotations:2.21`) - <https://github.com/FasterXML/jackson>
 - (Apache License, Version 2.0) **Jackson-core** (`com.fasterxml.jackson.core:jackson-core:2.21.7`) - <https://github.com/FasterXML/jackson-core>

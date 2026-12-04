@@ -66,7 +66,10 @@ function TasksDisplay({
       setLocalTasks(
         (() => {
           const tasksNeedReview = allTasks?.filter(function (task) {
-            return task.status === TaskStatus.InReview;
+            return (
+              task.status === TaskStatus.ReadyForReview ||
+              task.status === TaskStatus.InReview
+            );
           });
           return tasksNeedReview;
         })() || [],

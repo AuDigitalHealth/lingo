@@ -130,7 +130,7 @@
     "classnames": "^2.5.1",
     "date-fns": "^4.1.0",
     "dayjs": "^1.11.12",
-    "dompurify": "3.4.17",
+    "dompurify": "3.5.1",
     "dotenv": "^16.4.5",
     "ecl-builder": "^0.3.0",
     "file-saver": "^2.0.5",
