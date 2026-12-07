@@ -47,7 +47,7 @@ const RvfAssertionsDialog = ({
   caption,
   tone,
   countSuffix,
-  previousBuildNumber,
+  previousRunId,
   groupsOf,
   onOpen,
   onClose,
@@ -60,7 +60,7 @@ const RvfAssertionsDialog = ({
   /** "cleared" for what has gone, nothing for what is still failing. */
   countSuffix?: string;
   /** Named so the reader knows which run the figures came from. */
-  previousBuildNumber?: string;
+  previousRunId?: string;
   groupsOf: (assertion: RvfAssertion) => string[];
   /** Absent where the assertion no longer exists in this run, which is the fixed case. */
   onOpen?: (assertion: RvfAssertion) => void;
@@ -79,8 +79,8 @@ const RvfAssertionsDialog = ({
         </Typography>
       </Stack>
       <Typography variant="caption" color="text.secondary">
-        {previousBuildNumber
-          ? `${caption} Compared with build #${previousBuildNumber}.`
+        {previousRunId
+          ? `${caption} Compared with run ${previousRunId}.`
           : caption}
       </Typography>
       <IconButton

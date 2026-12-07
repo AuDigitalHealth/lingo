@@ -1,6 +1,6 @@
 import { useMemo } from 'react';
 import { useRvfRuns } from './useRvf';
-import { RvfSource } from '../../types/rvf';
+import { isRunSeries, RvfSource } from '../../types/rvf';
 import { RvfRun } from '../../types/rvf';
 
 /**
@@ -51,10 +51,10 @@ export function useRvfDailyDiff(
     if (index < 0) return {};
 
     const current = finished[index];
-    // SI validation lists one run per project, side by side rather than one after another, so the
-    // run next to this one is a different project and nothing to compare against.
-    const previous =
-      source === 'SI_VALIDATION' ? undefined : finished[index + 1];
+    // Only a series has a run before this one worth comparing with. SI validation lists one run
+    // per project side by side, and custom runs are each against a package of their own, so the
+    // run next to this one validated something else.
+    const previous = isRunSeries(source) ? finished[index + 1] : undefined;
     if (!current) return {};
 
     return {

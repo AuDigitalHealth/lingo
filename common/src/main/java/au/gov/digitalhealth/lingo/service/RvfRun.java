@@ -32,12 +32,19 @@ public record RvfRun(
     @Nullable String testFileName,
     /** RVF's own state: COMPLETE, RUNNING, FAILED. COMPLETE means finished, not passed. */
     @Nullable String state,
-    /** Whether this is the nightly build, a release run, or neither. */
+    /** Whether this is the nightly build, a release run, a custom run, or none of them. */
     @Nullable String kind,
+    /**
+     * The run channel its submitter labelled it with, such as daily, prod or custom, as RVF
+     * returned it. Absent for runs submitted before RVF had channels, and for SI validations.
+     */
+    @Nullable String runChannel,
     /** The assertion groups it ran, as RVF reports them; for a project validation, its project. */
     @Nullable String groups,
     @Nullable String startTime,
-    /** When it finished, ISO-8601, from the epoch-millisecond field rather than the unzoned text. */
+    /**
+     * When it finished, ISO-8601, from the epoch-millisecond field rather than the unzoned text.
+     */
     @Nullable String endTime,
     @Nullable Integer totalTestsRun,
     @Nullable Integer totalFailures,

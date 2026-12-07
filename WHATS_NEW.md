@@ -14,12 +14,15 @@ The following sections are considered for each release: **Added, Changed, Fixed,
 
 ## [Unreleased]
 ### Added
+- The **Release Validation** page has a new **Custom build** tab for validation runs started by hand. These runs used to appear on the **Daily build** tab and could change the daily build's status in the header. They no longer do. Custom runs are not compared with each other, because each one can check a different package.
 - The **SI validation** tab on the **Release Validation** page can now show more than one project's validation, such as **AU** and **AUAMT**. Each project has its own card, labelled with the project name. A project that has not been validated yet does not appear.
 
 ### Changed
+- The **Release Validation** page now shows the full run ID, package name and storage location of the build you are looking at, each with a copy button. Run cards show the full run ID instead of its last five digits.
 - The **Product Authorisation Number** on an NMPC product now accepts numbers that start with TR or DPR, such as TR2309/017/001 and DPR1328/016/002, as well as PA, PPA and EU numbers.
 
 ### Fixed
+- Fixed the **Release Validation** page sometimes showing no runs when the validation server was slow to answer.
 - Fixed tasks submitted for review not appearing on the **Tasks Requiring Review** screen until a reviewer had been assigned. Tasks that are **Ready For Review** now appear there too.
 - Fixed **Delete Ticket** and **Merge Tickets** failing for a ticket whose task had been cleared in the backlog's bulk edit. Adding a task back to such a ticket no longer says the task already exists.
 - Fixed the **Release Validation** page saying a run was from **Today** when it finished yesterday afternoon. Run times are now always shown in Brisbane time (or the time zone set for your site), whatever time zone your computer is set to.

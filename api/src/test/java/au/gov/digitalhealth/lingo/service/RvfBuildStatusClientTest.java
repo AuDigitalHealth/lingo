@@ -22,7 +22,9 @@ import static com.github.tomakehurst.wiremock.client.WireMock.getRequestedFor;
 import static com.github.tomakehurst.wiremock.client.WireMock.post;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlEqualTo;
 import static com.github.tomakehurst.wiremock.client.WireMock.urlPathEqualTo;
+import static com.github.tomakehurst.wiremock.client.WireMock.urlPathMatching;
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.tuple;
 
 import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuild;
 import au.gov.digitalhealth.lingo.service.ServiceStatus.RvfBuild.Outcome;
@@ -142,6 +144,9 @@ class RvfBuildStatusClientTest {
         20,
         "DAILYBUILD",
         "PRODUCTION",
+        "daily",
+        "prod,production",
+        "custom",
         // Unset, so availableSources() reports whatever the addresses support. The tests that
         // care about the deployment-specific list pass their own through the overload below.
         "");
@@ -178,6 +183,9 @@ class RvfBuildStatusClientTest {
         20,
         "DAILYBUILD",
         "PRODUCTION",
+        "daily",
+        "prod,production",
+        "custom",
         sources);
   }
 
@@ -1014,7 +1022,7 @@ class RvfBuildStatusClientTest {
   void sayingNothingOffersWhatTheAddressesSupport() {
     // So a deployment that predates the property keeps the behaviour it had.
     assertThat(clientWithSources(wireMock.baseUrl(), "", "").availableSources())
-        .containsExactly(RvfSource.DAILY_BUILD, RvfSource.PRODUCTION_BUILD);
+        .containsExactly(RvfSource.DAILY_BUILD, RvfSource.PRODUCTION_BUILD, RvfSource.CUSTOM_BUILD);
   }
 
   @Test
@@ -1054,6 +1062,144 @@ class RvfBuildStatusClientTest {
     assertThat(client().listRuns(10, RvfSource.PRODUCTION_BUILD))
         .extracting(RvfRun::testFileName)
         .containsExactly(RELEASE_FILE);
+  }
+
+  // ---- run channels ----------------------------------------------------------------------
+
+  /** A run labelled with a run channel, as RVF has returned them since channels were added. */
+  private String channelRun(
+      long runId, String channel, String file, int failures, Instant finishedAt) {
+    return String.format(
+        "{\"runId\":%d,\"state\":\"COMPLETE\",\"storageLocation\":\"loc-%d\","
+            + "\"testFileName\":\"%s\",\"runChannel\":\"%s\",\"totalTestsRun\":1511,"
+            + "\"totalFailures\":%d,\"totalWarnings\":0,\"lastModified\":%d}",
+        runId, runId, file, channel, failures, finishedAt.toEpochMilli());
+  }
+
+  /**
+   * The live server's mix: a custom run against the daily package, a daily run, a production run,
+   * and an older daily from before channels.
+   */
+  private void stubChannelledRuns() {
+    stubToken();
+    stubRuns(
+        "["
+            + channelRun(301, "custom", DAILY_FILE, 7, hoursAgo(2))
+            + ","
+            + channelRun(302, "daily", DAILY_FILE, 19, hoursAgo(5))
+            + ","
+            + channelRun(303, "prod", RELEASE_FILE, 7, hoursAgo(8))
+            + ","
+            + dailyRun(304, "COMPLETE", hoursAgo(30))
+            + "]");
+  }
+
+  @Test
+  void aCustomRunAgainstTheDailyPackageIsNotADailyBuild() {
+    // The reason channels are read at all: by package name this run passes for a nightly build.
+    stubChannelledRuns();
+
+    assertThat(client().listRuns(10, RvfSource.DAILY_BUILD))
+        .extracting(RvfRun::runId)
+        .containsExactly("302", "304");
+  }
+
+  @Test
+  void theCustomSourceListsOnlyRunsOnTheCustomChannel() {
+    stubChannelledRuns();
+
+    List<RvfRun> custom = client().listRuns(10, RvfSource.CUSTOM_BUILD);
+
+    assertThat(custom).extracting(RvfRun::runId).containsExactly("301");
+    assertThat(custom.get(0).kind()).isEqualTo("CUSTOM");
+    assertThat(custom.get(0).runChannel()).isEqualTo("custom");
+  }
+
+  @Test
+  void theProdChannelIsTheProductionBuild() {
+    stubChannelledRuns();
+
+    assertThat(client().listRuns(10, RvfSource.PRODUCTION_BUILD))
+        .extracting(RvfRun::runId, RvfRun::runChannel)
+        .containsExactly(tuple("303", "prod"));
+  }
+
+  @Test
+  void aRunWithNoChannelIsStillSortedByItsPackageName() {
+    stubChannelledRuns();
+
+    RvfRun older = client().listRuns(10, RvfSource.DAILY_BUILD).get(1);
+
+    assertThat(older.runId()).isEqualTo("304");
+    assertThat(older.runChannel()).isNull();
+    assertThat(older.kind()).isEqualTo("DAILY");
+  }
+
+  @Test
+  void aChannelOutsideTheConfiguredOnesIsShownNowhere() {
+    // The submitter said it is something else, so the package name does not overrule that.
+    stubToken();
+    stubRuns("[" + channelRun(401, "experiment", DAILY_FILE, 3, hoursAgo(1)) + "]");
+
+    for (RvfSource source :
+        List.of(RvfSource.DAILY_BUILD, RvfSource.PRODUCTION_BUILD, RvfSource.CUSTOM_BUILD)) {
+      assertThat(client().listRuns(10, source)).as(source.name()).isEmpty();
+    }
+  }
+
+  @Test
+  void channelsAreMatchedWhateverTheirCase() {
+    stubToken();
+    stubRuns("[" + channelRun(402, "Custom", DAILY_FILE, 3, hoursAgo(1)) + "]");
+
+    assertThat(client().listRuns(10, RvfSource.CUSTOM_BUILD))
+        .extracting(RvfRun::runId)
+        .containsExactly("402");
+  }
+
+  @Test
+  void aCustomRunDoesNotDecideTheDailyBuildStatus() {
+    // Before channels, a hand-run custom validation was the newest "daily" and set the badge.
+    stubChannelledRuns();
+
+    RvfBuild daily = client().getStatus().getDaily();
+
+    assertThat(daily.getTotalFailures()).isEqualTo(19);
+  }
+
+  @Test
+  void customRunsAreNotCountedBackThrough() {
+    // Each custom run validates whatever package someone chose, so the run before it is not an
+    // earlier version of the same thing, and a streak across them would mean nothing.
+    stubToken();
+    stubRuns(
+        "["
+            + channelRun(501, "custom", DAILY_FILE, 3, hoursAgo(1))
+            + ","
+            + channelRun(502, "custom", RELEASE_FILE, 3, hoursAgo(30))
+            + "]");
+
+    assertThat(client().failingSince("501", 10, RvfSource.CUSTOM_BUILD)).isEmpty();
+    assertThat(client().failingSince("501", 10, RvfSource.CUSTOM_BUILD, true)).isEmpty();
+    wireMock.verify(0, getRequestedFor(urlPathMatching("/result/.+")));
+  }
+
+  @Test
+  void onlyTheDailyAndProductionBuildsAreSeries() {
+    assertThat(RvfSource.DAILY_BUILD.isSeries()).isTrue();
+    assertThat(RvfSource.PRODUCTION_BUILD.isSeries()).isTrue();
+    assertThat(RvfSource.CUSTOM_BUILD.isSeries()).isFalse();
+    assertThat(RvfSource.SI_VALIDATION.isSeries()).isFalse();
+  }
+
+  @Test
+  void anOldCustomRunIsColouredByItsResultNotItsAge() {
+    // Custom runs are made on demand, so a month without one is not a fault.
+    stubToken();
+    stubRuns("[" + channelRun(403, "custom", DAILY_FILE, 0, hoursAgo(24 * 60)) + "]");
+
+    assertThat(client().listRuns(10, RvfSource.CUSTOM_BUILD).get(0).severity())
+        .isEqualTo(Severity.GREEN);
   }
 
   private static final Instant NIGHT_1 = Instant.parse("2026-11-20T10:00:00Z");
@@ -1286,6 +1432,9 @@ class RvfBuildStatusClientTest {
             20,
             "DAILYBUILD",
             "PRODUCTION",
+            "daily",
+            "prod,production",
+            "custom",
             "");
 
     SecurityContextHolder.getContext()

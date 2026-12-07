@@ -66,6 +66,7 @@ class RvfControllerTest {
         "SnomedCT_ManagedServiceAU_DAILYBUILD_BETA_AU1000036_20261130T120000Z.zip",
         "COMPLETE",
         "DAILY",
+        "daily",
         "amtv4, AustralianEdition",
         "Nov 16, 2026, 8:19:50 PM",
         "2026-11-16T20:28:17Z",

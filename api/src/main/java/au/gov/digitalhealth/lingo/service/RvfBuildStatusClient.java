@@ -39,6 +39,7 @@ import java.util.HashMap;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
@@ -49,6 +50,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Semaphore;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 import java.util.stream.Stream;
 import lombok.extern.java.Log;
 import org.springframework.beans.factory.annotation.Qualifier;
@@ -180,6 +182,7 @@ public class RvfBuildStatusClient {
   private static final String STORAGE_LOCATION = "storageLocation";
   private static final String LAST_MODIFIED = "lastModified";
   private static final String STATE = "state";
+  private static final String RUN_CHANNEL = "runChannel";
 
   /**
    * Pulls the run id and storage location out of the report URL the Authoring Platform gives.
@@ -221,12 +224,21 @@ public class RvfBuildStatusClient {
   private final String releaseBuildMarker;
 
   /**
+   * The run channels that mark each kind of run, lower case. A run that carries a channel is sorted
+   * by it alone; the package-name markers above are only for runs submitted before RVF had them.
+   */
+  private final Set<String> dailyChannels;
+
+  private final Set<String> releaseChannels;
+  private final Set<String> customChannels;
+
+  /**
    * Which sources this deployment offers, in the order the page should present them.
    *
-   * <p>Deployment-specific rather than derived: AMT validates a daily build, a production package
-   * and the project at SNOMED International, where NMPC has only the last of those. Left empty it
-   * falls back to everything the addresses support, so a deployment that has not been told about
-   * this property keeps working.
+   * <p>Deployment-specific rather than derived: AMT validates a daily build, a production package,
+   * custom runs and the project at SNOMED International, where NMPC has only the last of those.
+   * Left empty it falls back to everything the addresses support, so a deployment that has not been
+   * told about this property keeps working.
    */
   private final List<RvfSource> configuredSources;
 
@@ -255,11 +267,14 @@ public class RvfBuildStatusClient {
       @Value("${ihtsdo.rvf.release-amber-after-days:30}") long releaseAmberAfterDays,
       @Value("${ihtsdo.rvf.release-red-after-days:35}") long releaseRedAfterDays,
       @Value("${ihtsdo.rvf.runs-to-scan:50}") int runsToScan,
-      @Value("${ihtsdo.rvf.timeout-seconds:5}") long timeoutSeconds,
+      @Value("${ihtsdo.rvf.timeout-seconds:15}") long timeoutSeconds,
       @Value("${ihtsdo.rvf.report-timeout-seconds:30}") long reportTimeoutSeconds,
       @Value("${ihtsdo.rvf.instances-per-assertion:20}") int instancesPerAssertion,
       @Value("${ihtsdo.rvf.daily-build-marker:DAILYBUILD}") String dailyBuildMarker,
       @Value("${ihtsdo.rvf.release-build-marker:PRODUCTION}") String releaseBuildMarker,
+      @Value("${ihtsdo.rvf.daily-channels:daily}") String dailyChannels,
+      @Value("${ihtsdo.rvf.release-channels:prod,production}") String releaseChannels,
+      @Value("${ihtsdo.rvf.custom-channels:custom}") String customChannels,
       @Value("${ihtsdo.rvf.sources:}") String sources) {
     this.snowstormClient = snowstormClient;
     this.defaultBranch = defaultBranch;
@@ -290,6 +305,9 @@ public class RvfBuildStatusClient {
     this.instancesPerAssertion = instancesPerAssertion;
     this.dailyBuildMarker = dailyBuildMarker;
     this.releaseBuildMarker = releaseBuildMarker;
+    this.dailyChannels = channelSet(dailyChannels);
+    this.releaseChannels = channelSet(releaseChannels);
+    this.customChannels = channelSet(customChannels);
     this.configuredSources =
         isBlank(sources)
             ? List.of()
@@ -300,6 +318,16 @@ public class RvfBuildStatusClient {
                 .flatMap(Optional::stream)
                 .distinct()
                 .toList();
+  }
+
+  /** A comma-separated list of run channels, trimmed and lower-cased for matching. */
+  private static Set<String> channelSet(String channels) {
+    return isBlank(channels)
+        ? Set.of()
+        : Stream.of(channels.split(","))
+            .map(value -> value.trim().toLowerCase(Locale.ROOT))
+            .filter(value -> !value.isEmpty())
+            .collect(Collectors.toUnmodifiableSet());
   }
 
   /** The AP project key in one {@code ihtsdo.rvf.si.project} entry: its last path segment. */
@@ -341,9 +369,9 @@ public class RvfBuildStatusClient {
   }
 
   /**
-   * DAILY_BUILD and PRODUCTION_BUILD are the NCTS server's run list, so they need its address and
-   * credentials. SI_VALIDATION is reached through the SI address, which is the only one that serves
-   * its reports.
+   * DAILY_BUILD, PRODUCTION_BUILD and CUSTOM_BUILD are the NCTS server's run list, so they need its
+   * address and credentials. SI_VALIDATION is reached through the SI address, which is the only one
+   * that serves its reports.
    */
   private boolean supports(RvfSource source) {
     return source.isSiServer() ? siIsConfigured() : primaryIsConfigured();
@@ -557,25 +585,65 @@ public class RvfBuildStatusClient {
     return value == null || value.isBlank();
   }
 
-  /**
-   * Whether a run is one of the nightly builds, by the marker in the package name - the daily is
-   * {@code ..._DAILYBUILD_BETA_...} where a release run is {@code ..._PRODUCTION_...}. A property
-   * rather than a constant so a change in the naming does not need a release of Lingo.
-   */
-  private boolean isDailyBuild(Map<String, Object> run) {
-    return packageNameContains(run, dailyBuildMarker);
+  /** Which body of runs on the NCTS server a run belongs to. */
+  private enum RunKind {
+    DAILY,
+    RELEASE,
+    CUSTOM,
+    /** One-off and test runs that fit none of the others, which are not shown anywhere. */
+    OTHER
   }
 
   /**
-   * Whether a run is against a release package.
+   * Sorts a run by the channel its submitter gave it, or by its package name where it has none.
    *
-   * <p>Matched on its own marker rather than as "anything that is not a daily". The server's run
-   * list also holds one-off and test runs - a {@code SnomedCT_test1_INT_20140131.zip} sits in there
-   * - and treating those as the release build let a years-old test turn the whole indicator red. A
-   * run matching neither marker is now ignored rather than reported as something it is not.
+   * <p>The channel wins because it says what the run was for, where the package name only says what
+   * was validated: a custom run is usually against the daily build's package, so by name it passes
+   * for a nightly run, and it moved the daily build's status with it. A channel that is none of the
+   * configured ones is OTHER, whatever the package - the submitter said it is something else.
+   *
+   * <p>Runs submitted before RVF had channels carry none, so the package-name markers still sort
+   * those: the daily is {@code ..._DAILYBUILD_BETA_...} where a release run is {@code
+   * ..._PRODUCTION_...}. Matched on each marker rather than as "anything that is not a daily": the
+   * run list also holds one-off and test runs - a {@code SnomedCT_test1_INT_20140131.zip} sits in
+   * there - and treating those as the release build let a years-old test turn the whole indicator
+   * red. Nothing in a package name says custom, so only a channel makes a run one.
    */
+  private RunKind kindOf(Map<String, Object> run) {
+    String channel = string(run.get(RUN_CHANNEL));
+    if (!isBlank(channel)) {
+      String normalised = channel.trim().toLowerCase(Locale.ROOT);
+      if (dailyChannels.contains(normalised)) {
+        return RunKind.DAILY;
+      }
+      if (releaseChannels.contains(normalised)) {
+        return RunKind.RELEASE;
+      }
+      return customChannels.contains(normalised) ? RunKind.CUSTOM : RunKind.OTHER;
+    }
+    if (packageNameContains(run, dailyBuildMarker)) {
+      return RunKind.DAILY;
+    }
+    return packageNameContains(run, releaseBuildMarker) ? RunKind.RELEASE : RunKind.OTHER;
+  }
+
+  private boolean isDailyBuild(Map<String, Object> run) {
+    return kindOf(run) == RunKind.DAILY;
+  }
+
   private boolean isReleaseBuild(Map<String, Object> run) {
-    return packageNameContains(run, releaseBuildMarker);
+    return kindOf(run) == RunKind.RELEASE;
+  }
+
+  /** Whether a run belongs to one of the NCTS server's sources. */
+  private boolean belongsTo(Map<String, Object> run, RvfSource source) {
+    RunKind kind = kindOf(run);
+    return switch (source) {
+      case DAILY_BUILD -> kind == RunKind.DAILY;
+      case PRODUCTION_BUILD -> kind == RunKind.RELEASE;
+      case CUSTOM_BUILD -> kind == RunKind.CUSTOM;
+      case SI_VALIDATION -> false;
+    };
   }
 
   private boolean packageNameContains(Map<String, Object> run, String marker) {
@@ -893,10 +961,11 @@ public class RvfBuildStatusClient {
   /**
    * Recent runs for one source, newest first.
    *
-   * <p>DAILY_BUILD and PRODUCTION_BUILD are the same run list told apart by a marker in the package
-   * name, so both are a filter over one call. SI has no run list at all - the Authoring Platform's
-   * record of the validation it started is the only route to it - so it answers with one run per
-   * configured project that has been validated, and no history behind any of them.
+   * <p>DAILY_BUILD, PRODUCTION_BUILD and CUSTOM_BUILD are the same run list told apart by each
+   * run's channel - see {@link #kindOf} - so all three are a filter over one call. SI has no run
+   * list at all - the Authoring Platform's record of the validation it started is the only route to
+   * it - so it answers with one run per configured project that has been validated, and no history
+   * behind any of them.
    *
    * <p>A source this deployment does not offer is an empty list rather than an error: the page only
    * shows tabs for what {@link #availableSources()} reports, so asking for another means a stale
@@ -912,7 +981,7 @@ public class RvfBuildStatusClient {
     }
 
     return getRuns().orElse(List.of()).stream()
-        .filter(source == RvfSource.DAILY_BUILD ? this::isDailyBuild : this::isReleaseBuild)
+        .filter(run -> belongsTo(run, source))
         .sorted(
             Comparator.comparingLong(
                     (Map<String, Object> run) -> epochMillisOrZero(run.get(LAST_MODIFIED)))
@@ -934,8 +1003,9 @@ public class RvfBuildStatusClient {
    * finished run never changes. So the first visit to a build costs up to {@code depth} report
    * reads, and every later one, including the next night's, costs one.
    *
-   * <p>SI_VALIDATION has one run per project and nothing to count back through, so it answers
-   * empty.
+   * <p>Only for a source whose runs form a series - see {@link RvfSource#isSeries()}. SI_VALIDATION
+   * has one run per project and nothing to count back through, and custom runs are each against a
+   * package of their own, so both answer empty.
    */
   public Map<String, RvfFailingSince> failingSince(String runId, int depth, RvfSource source) {
     return failingSince(runId, depth, source, false);
@@ -948,7 +1018,7 @@ public class RvfBuildStatusClient {
    */
   public Map<String, RvfFailingSince> failingSince(
       String runId, int depth, RvfSource source, boolean warnings) {
-    if (source.isSiServer() || !availableSources().contains(source)) {
+    if (!source.isSeries() || !availableSources().contains(source)) {
       return Map.of();
     }
 
@@ -1055,7 +1125,7 @@ public class RvfBuildStatusClient {
    * nothing, so asking again as the list refreshes does not read anything twice.
    */
   public void warmFailingSince(List<RvfRun> runs, RvfSource source) {
-    if (source.isSiServer() || !availableSources().contains(source)) {
+    if (!source.isSeries() || !availableSources().contains(source)) {
       return;
     }
     SecurityContext context = SecurityContextHolder.getContext();
@@ -1219,6 +1289,7 @@ public class RvfBuildStatusClient {
             validation.getReleaseFile(),
             validation.getState(),
             "PROJECT",
+            null,
             siProjectKey,
             null,
             validation.getLastRunAt(),
@@ -1232,30 +1303,32 @@ public class RvfBuildStatusClient {
     Instant finishedAt = finishedAt(run);
     Long hoursSince =
         finishedAt == null ? null : ChronoUnit.HOURS.between(finishedAt, Instant.now());
-    boolean daily = isDailyBuild(run);
+    RunKind kind = kindOf(run);
     Integer failures = hasCompleted(run) ? integer(run.get(TOTAL_FAILURES)) : null;
 
     Outcome outcome = hasCompleted(run) ? outcomeOf(failures) : Outcome.NO_RESULT;
-    String kind;
-    if (daily) {
-      kind = "DAILY";
-    } else {
-      kind = isReleaseBuild(run) ? "RELEASE" : "OTHER";
-    }
+    // A custom run is made when someone wants one, so how long ago it ran says nothing is wrong:
+    // only its result colours it. The daily and release runs are expected on a schedule, so a gap
+    // is itself a finding.
+    Severity severity =
+        kind == RunKind.CUSTOM
+            ? severityOfResult(outcome)
+            : worse(severityOfResult(outcome), severityOfAge(hoursSince, kind == RunKind.DAILY));
 
     return new RvfRun(
         string(run.get("runId")),
         string(run.get(STORAGE_LOCATION)),
         string(run.get(TEST_FILE_NAME)),
         string(run.get(STATE)),
-        kind,
+        kind.name(),
+        string(run.get(RUN_CHANNEL)),
         string(run.get("groups")),
         string(run.get("startTime")),
         finishedAt == null ? null : finishedAt.toString(),
         integer(run.get(TOTAL_TESTS_RUN)),
         failures,
         integer(run.get(TOTAL_WARNINGS)),
-        worse(severityOfResult(outcome), severityOfAge(hoursSince, daily)));
+        severity);
   }
 
   /**

@@ -1,6 +1,6 @@
 import { useQueries, useQuery } from '@tanstack/react-query';
 import RvfService from '../../api/RvfService.ts';
-import { RvfRun, RvfSource } from '../../types/rvf.ts';
+import { isRunSeries, RvfRun, RvfSource } from '../../types/rvf.ts';
 import { parseRvfFailures, parseRvfReport } from '../../pages/rvf/rvfParser.ts';
 
 /** The build list. Opened deliberately, so it refetches on mount rather than polling. */
@@ -21,7 +21,7 @@ export function useRvfSources() {
 
 export function useRvfRuns(limit = 20, source?: RvfSource, enabled = true) {
   const { isLoading, data, error } = useQuery({
-    // Keyed by source: the three are separate bodies of runs, and sharing a key would show one
+    // Keyed by source: each is a separate body of runs, and sharing a key would show one
     // source's builds under another's heading for as long as the cache held.
     queryKey: ['rvf-runs', limit, source],
     queryFn: () => RvfService.getRuns(limit, source),
@@ -87,7 +87,8 @@ export function useRvfLatestRuns(
  * How long each assertion failing in a run has been failing.
  *
  * Kept a while: the answer for a finished run only changes if older history were to change, which
- * it does not. Not asked for SI validation, which has a single run and nothing to count back.
+ * it does not. Only asked for a source whose runs form a series - not SI validation, which has one
+ * run per project, nor custom runs, which are each against a package of their own.
  */
 export function useRvfFailingSince(
   runId?: string,
@@ -97,7 +98,7 @@ export function useRvfFailingSince(
   const { data, isLoading } = useQuery({
     queryKey: ['rvf-failing-since', runId, source, kind],
     queryFn: () => RvfService.getFailingSince(runId as string, source, kind),
-    enabled: !!runId && !!source && source !== 'SI_VALIDATION',
+    enabled: !!runId && isRunSeries(source),
     staleTime: 30 * 60 * 1000,
   });
   // isLoading rather than isFetching: a refetch keeps the tags it has, so only the first answer

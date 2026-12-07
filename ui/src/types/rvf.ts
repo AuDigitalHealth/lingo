@@ -16,18 +16,31 @@
 
 import { RvfSeverity } from './applicationConfig.ts';
 
-/** One validation run, as the build list shows it. */
 /**
  * Which body of runs the page is showing.
  *
- * Two dimensions collapsed into one choice, which is how a reader thinks about it: DAILY_BUILD and
- * PRODUCTION_BUILD are the same NCTS server told apart by the package name, SI_VALIDATION is
- * a different server.
- * Which of them a deployment offers is configuration - AMT has all three, an extension validated
+ * Two dimensions collapsed into one choice, which is how a reader thinks about it: DAILY_BUILD,
+ * PRODUCTION_BUILD and CUSTOM_BUILD are the same NCTS server told apart by each run's channel (or,
+ * for runs from before RVF had channels, by the package name), SI_VALIDATION is a different server.
+ * Which of them a deployment offers is configuration - AMT has all four, an extension validated
  * only at SNOMED International has the last.
  */
-export type RvfSource = 'DAILY_BUILD' | 'PRODUCTION_BUILD' | 'SI_VALIDATION';
+export type RvfSource =
+  | 'DAILY_BUILD'
+  | 'PRODUCTION_BUILD'
+  | 'CUSTOM_BUILD'
+  | 'SI_VALIDATION';
 
+/**
+ * Whether a source's runs form one series, each comparable with the run before it: the nightly
+ * build and the release runs. Custom runs are each against whatever package someone chose, and SI
+ * validation runs are one per project side by side, so comparing either with its neighbour would
+ * report the difference between two packages as new and fixed failures.
+ */
+export const isRunSeries = (source?: RvfSource): boolean =>
+  source === 'DAILY_BUILD' || source === 'PRODUCTION_BUILD';
+
+/** One validation run, as the build list shows it. */
 export interface RvfRun {
   runId: string;
   /** Required alongside the run id to fetch the report - RVF will not answer without it. */
@@ -36,7 +49,12 @@ export interface RvfRun {
   /** RVF's own state. COMPLETE means finished, not passed. */
   state?: string;
   /** PROJECT is an SI validation, one per Authoring Platform project. */
-  kind?: 'DAILY' | 'RELEASE' | 'OTHER' | 'PROJECT';
+  kind?: 'DAILY' | 'RELEASE' | 'CUSTOM' | 'OTHER' | 'PROJECT';
+  /**
+   * The channel the submitter labelled the run with - daily, prod, custom. Absent for runs from
+   * before RVF had channels, and for SI validations.
+   */
+  runChannel?: string;
   /** The assertion groups it ran; for an SI validation, the project key instead. */
   groups?: string;
   startTime?: string;

@@ -53,9 +53,9 @@ public class RvfController {
   /**
    * Which bodies of runs this deployment offers, in the order to present them.
    *
-   * <p>Deployment-specific: AMT has a daily build, a production package and the project at SNOMED
-   * International; NMPC has only the last. An empty list means Release Validation has nothing to
-   * show, which is how the page knows not to draw itself.
+   * <p>Deployment-specific: AMT has a daily build, a production package, custom runs and the
+   * project at SNOMED International; NMPC has only the last. An empty list means Release Validation
+   * has nothing to show, which is how the page knows not to draw itself.
    */
   @GetMapping(value = "/sources", produces = MediaType.APPLICATION_JSON_VALUE)
   public List<RvfSource> sources() {

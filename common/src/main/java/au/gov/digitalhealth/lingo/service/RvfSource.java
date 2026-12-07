@@ -18,9 +18,10 @@ package au.gov.digitalhealth.lingo.service;
 /**
  * Which body of validation runs the page is looking at.
  *
- * <p>Two dimensions collapsed into one choice, because that is how a reader thinks about it. DAILY
- * and PRODUCTION are both on the NCTS server and differ only by a marker in the package name; SI is
- * a different server entirely, reached a different way.
+ * <p>Two dimensions collapsed into one choice, because that is how a reader thinks about it. DAILY,
+ * PRODUCTION and CUSTOM are all on the NCTS server and differ only by the run channel the submitter
+ * gave each run - or, for a run submitted before RVF had channels, by a marker in the package name;
+ * SI is a different server entirely, reached a different way.
  *
  * <p>It has to travel with every call that addresses a run, not only the listing. A deployment can
  * have both servers configured, and a report fetched from the wrong one is a 404 at best - at worst
@@ -32,6 +33,17 @@ public enum RvfSource {
 
   /** Runs against a package being prepared for publication. */
   PRODUCTION_BUILD,
+
+  /**
+   * Runs submitted by hand or for a one-off purpose, which RVF labels with the {@code custom} run
+   * channel.
+   *
+   * <p>Often against the daily build's package, which is why the package name cannot tell them
+   * apart: before run channels these sat among the nightly runs and moved the daily build's status
+   * with them. Only a run that carries the channel is one of these - there is no package name that
+   * says custom.
+   */
+  CUSTOM_BUILD,
 
   /**
    * SNOMED International's validation of the configured project.
@@ -52,6 +64,18 @@ public enum RvfSource {
     } catch (IllegalArgumentException e) {
       return DAILY_BUILD;
     }
+  }
+
+  /**
+   * Whether this source's runs form one series, each comparable with the run before it.
+   *
+   * <p>True of the nightly build and the release runs, which validate successive versions of the
+   * same thing. Not of custom runs, which are each against whatever package someone chose, nor of
+   * SI validation, whose runs are one per project side by side - comparing either with its
+   * neighbour reports the difference between two packages as failures that are new or fixed.
+   */
+  public boolean isSeries() {
+    return this == DAILY_BUILD || this == PRODUCTION_BUILD;
   }
 
   /** Whether this source lives on SNOMED International's server rather than the NCTS one. */

@@ -70,6 +70,7 @@ import { useRvfDailyDiff } from '../../hooks/api/useRvfDailyDiff';
 import { RvfAssertion, RvfRun, RvfSource } from '../../types/rvf';
 import RvfFailureDrawer from './components/RvfFailureDrawer';
 import RvfFailingSinceCell from './components/RvfFailingSinceCell';
+import RvfRunDetails from './components/RvfRunDetails';
 import useApplicationConfigStore from '../../stores/ApplicationConfigStore';
 
 /**
@@ -163,11 +164,20 @@ import RvfAssertionsDialog from './components/RvfAssertionsDialog';
  * more than last night says something changed overnight. Absent when there is no earlier completed
  * run to compare against - a first run is not an improvement on nothing.
  */
-const Change = ({ change }: { change?: number }) => {
+const Change = ({
+  change,
+  compared = true,
+}: {
+  change?: number;
+  /** False where runs are not a series, so there is nothing to compare by design. */
+  compared?: boolean;
+}) => {
   if (change === undefined) {
     return (
       <Typography variant="caption" color="text.secondary">
-        no earlier run to compare
+        {compared
+          ? 'no earlier run to compare'
+          : 'not compared: each run validates its own package'}
       </Typography>
     );
   }
@@ -271,6 +281,11 @@ const SOURCES: Record<
     cadence: 'Release packages',
     server: 'AU RVF server',
   },
+  CUSTOM_BUILD: {
+    label: 'Custom build',
+    cadence: 'Run on request',
+    server: 'AU RVF server',
+  },
   SI_VALIDATION: {
     label: 'SI validation',
     cadence: 'On request',
@@ -286,7 +301,7 @@ const projectOf = (run?: RvfRun): string | undefined =>
   run?.kind === 'PROJECT' ? run.groups : undefined;
 
 /**
- * A run in the selector strip: when it ran, its build number, and how it went. An SI validation
+ * A run in the selector strip: when it ran, its run ID, and how it went. An SI validation
  * run is also labelled with its project, since several projects' runs sit side by side.
  */
 const RunCard = ({
@@ -305,7 +320,7 @@ const RunCard = ({
     sx={{
       px: 2,
       py: 1.5,
-      minWidth: 128,
+      minWidth: 168,
       cursor: 'pointer',
       borderRadius: 1,
       border: '1px solid',
@@ -322,12 +337,14 @@ const RunCard = ({
     <Typography variant="body2" color="text.secondary">
       {label}
     </Typography>
+    {/* Whole, not its last few digits: the run ID is what the validation server and every link
+        know a run by, and a shortened one cannot be searched for or pasted anywhere. */}
     <Typography
-      variant="subtitle2"
+      variant="caption"
       color="primary.main"
-      sx={{ textDecoration: 'underline' }}
+      sx={{ display: 'block', fontFamily: 'monospace', fontWeight: 600 }}
     >
-      #{run.runId.slice(-5)}
+      Run {run.runId}
     </Typography>
     {run.totalFailures !== undefined && run.totalFailures !== null ? (
       <Chip
@@ -802,13 +819,11 @@ const RvfDailyBuild = () => {
                 {projectOf(selected) && ` · ${projectOf(selected)}`}
               </Typography>
               <Typography variant="body2" color="text.secondary">
-                {selected?.testFileName?.replace(/_AU1000036.*$/, '') ??
-                  (source ? SOURCES[source].label : '')}{' '}
-                · Release Validation Framework
+                Release Validation Framework
               </Typography>
               {source && (
-                // Which server answered. Two of the three sources come from one server and the
-                // third from another, and the run numbers look alike, so nothing else on the
+                // Which server answered. Three of the four sources come from one server and the
+                // fourth from another, and the run numbers look alike, so nothing else on the
                 // page would say which was read.
                 <Typography variant="caption" color="text.secondary">
                   {SOURCES[source].cadence} · {SOURCES[source].server}
@@ -825,16 +840,15 @@ const RvfDailyBuild = () => {
                     report?.timeTakenSeconds !== undefined &&
                     ` · ${durationLabel(report.timeTakenSeconds)}`}
                 </Typography>
-                <Typography
-                  variant="caption"
-                  color="text.secondary"
-                  sx={{ fontFamily: 'monospace' }}
-                >
-                  {selected.storageLocation}
-                </Typography>
               </Box>
             )}
           </Stack>
+
+          {/* The run ID, package and storage location of the open build, whole and copyable, where
+              before they were a shortened build number, a trimmed package name and an unlabelled
+              line of text. */}
+          {/* Keyed by run, so a Copied tick on one run is not carried onto the next one opened. */}
+          {selected && <RvfRunDetails key={selected.runId} run={selected} />}
 
           {runsLoading && <LinearProgress sx={{ mb: 2 }} />}
           <Stack
@@ -946,7 +960,12 @@ const RvfDailyBuild = () => {
                       />
                     )}
                   </Stack>
-                  {report && <Change change={diff.failuresChange} />}
+                  {report && (
+                    <Change
+                      change={diff.failuresChange}
+                      compared={source !== 'CUSTOM_BUILD'}
+                    />
+                  )}
                 </SummaryCard>
               </Grid>
               <Grid item xs={6} md={3}>
@@ -957,7 +976,12 @@ const RvfDailyBuild = () => {
                   <Typography variant="h3" color="warning.main">
                     {report?.counts.warnings ?? '—'}
                   </Typography>
-                  {report && <Change change={diff.warningsChange} />}
+                  {report && (
+                    <Change
+                      change={diff.warningsChange}
+                      compared={source !== 'CUSTOM_BUILD'}
+                    />
+                  )}
                 </SummaryCard>
               </Grid>
               <Grid item xs={6} md={3}>
@@ -1227,7 +1251,7 @@ const RvfDailyBuild = () => {
           caption="Failing in the previous run, no longer failing in this one. Counts are that run's."
           tone="success"
           countSuffix="cleared"
-          previousBuildNumber={diff.previous?.runId.slice(-5)}
+          previousRunId={diff.previous?.runId}
           groupsOf={assertion =>
             groupsForAssertion(
               assertionGroups,
@@ -1246,7 +1270,7 @@ const RvfDailyBuild = () => {
           title="newly failing"
           caption="Not failing in the previous run, failing in this one."
           tone="error"
-          previousBuildNumber={diff.previous?.runId.slice(-5)}
+          previousRunId={diff.previous?.runId}
           groupsOf={assertion =>
             groupsForAssertion(
               assertionGroups,
@@ -1270,7 +1294,6 @@ const RvfDailyBuild = () => {
           assertion={opened}
           severity={tab === 'errors' ? 'error' : 'warning'}
           runId={selected.runId}
-          buildNumber={selected.runId.slice(-5)}
           storageLocation={selected.storageLocation}
           source={source}
           groups={groupsForAssertion(

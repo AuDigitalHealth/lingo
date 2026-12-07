@@ -11,7 +11,20 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 The following sections are considered for each release: **Added, Changed, Fixed, Security, Deprecated, Removed**
 
 ## [Unreleased]
-- No updates yet.
+### Added
+- Release Validation now sorts NCTS RVF runs by their `runChannel`, and has a **Custom build** tab (`RvfSource.CUSTOM_BUILD`). RVF (aehrc/release-validation-framework#34) now stores an optional channel per run and returns it from `GET /result`; the live server labels runs `daily`, `prod` and `custom`. `RvfBuildStatusClient.kindOf` sorts a run that has a channel by that channel alone, against the new `ihtsdo.rvf.daily-channels` (default `daily`), `ihtsdo.rvf.release-channels` (`prod,production`) and `ihtsdo.rvf.custom-channels` (`custom`), case-insensitively; a channel in none of them is `OTHER` and listed nowhere. Runs without a channel, which is every run from before 4 December 2026, are still sorted by the `DAILYBUILD`/`PRODUCTION` package-name markers. Custom runs are usually against the daily build's package, so before this they were listed as daily builds and could set the header indicator's daily status; they now do neither. A custom run's severity is from its result only, not its age, since they are run on demand. Custom runs are each against a package of their own, so they are not treated as a series: the new `RvfSource.isSeries()` (UI: `isRunSeries`) is true only for `DAILY_BUILD` and `PRODUCTION_BUILD`, and `failingSince`, `warmFailingSince` and `useRvfDailyDiff` skip any other source, as they already did for SI validation. The Custom tab's summary says the runs are not compared instead of "no earlier run to compare". `RvfRun` gains `runChannel` and the `CUSTOM` kind. `availableSources()` offers `CUSTOM_BUILD` wherever the NCTS server is configured, so a deployment with `ihtsdo.rvf.sources` unset gets it automatically; prod (`ncts-argocd-prod`) sets the list explicitly and needs `CUSTOM_BUILD` added to show the tab. (#2103)
+
+### Changed
+- The Release Validation page shows the open run's full run ID, package name, storage location and run channel in a labelled block under the heading (`RvfRunDetails`), each with a copy button. Run cards, the failure drawer, the new/fixed dialogs and the failing-since tooltip show the full run ID instead of its last five digits; links using the short form still resolve. The copy buttons are hidden where the browser offers no clipboard, a refused copy no longer claims success, and the block resets when another run is opened so a **Copied** tick does not carry over. The trimmed package name in the page subtitle and the unlabelled storage location under the run time are gone, as the block replaces them. (#2103)
+
+### Fixed
+- Raised `ihtsdo.rvf.timeout-seconds`, the per-call limit for the RVF token, run list and SI project lookup, from 5 to 15 seconds. Listing 50 runs on the AU RVF server now takes about 4.2 s, so a slightly slow response timed out and Release Validation showed no runs at all. The status and run list are cached (30 minutes and an hour), so the longer limit is rarely waited on. (#2103)
+
+### Security
+
+### Deprecated
+
+### Removed
 
 
 ## [1.4.15] - 2026-12-04

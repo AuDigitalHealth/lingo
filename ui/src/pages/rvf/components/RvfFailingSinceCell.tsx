@@ -73,7 +73,7 @@ const RvfFailingSinceCell = ({
   const slots = historySlots(streak.history, SLOTS);
   return (
     <Tooltip
-      title={`First ${verb} in build ${streak.sinceRunId.slice(-5)}${
+      title={`First ${verb} in run ${streak.sinceRunId}${
         streak.atLeast
           ? ', or earlier: the count stops at the oldest build read'
           : ''

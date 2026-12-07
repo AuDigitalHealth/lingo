@@ -63,7 +63,6 @@ const RvfFailureDrawer = ({
   assertion,
   severity,
   runId,
-  buildNumber,
   storageLocation,
   source,
   groups,
@@ -74,7 +73,6 @@ const RvfFailureDrawer = ({
   groups: string[];
   severity: 'error' | 'warning';
   runId: string;
-  buildNumber: string;
   storageLocation?: string;
   /** Which server the run lives on; without it the backend assumes the daily build. */
   source?: RvfSource;
@@ -158,7 +156,7 @@ const RvfFailureDrawer = ({
           color="text.secondary"
           sx={{ fontFamily: 'monospace' }}
         >
-          {assertion.uuid} · build #{buildNumber}
+          {assertion.uuid} · run {runId}
         </Typography>
       </Box>
 
